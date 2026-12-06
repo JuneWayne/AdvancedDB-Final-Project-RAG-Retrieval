@@ -1,1 +1,1 @@
-# AdvancedDB-Final-Project---RAG-Retrieval-
+# AdvancedDB-Final-Project-RAG-Retrieval
