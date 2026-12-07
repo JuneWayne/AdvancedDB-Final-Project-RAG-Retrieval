@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WW2 submarine patrol OCRed reports</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <img class="archive-photo" src="assets/submarine.jpg" alt="USS S-11 at sea">
+      <h1>WW2 submarine<br>patrol OCRed reports</h1>
+    </header>
+    <form id="search">
+      <input id="question" type="search" aria-label="Ask a question about the patrol reports" placeholder="When did S-11’s fifth patrol begin and end?" maxlength="1000" required>
+      <button type="submit">Search</button>
+    </form>
+    <div class="sea" aria-hidden="true"><i></i><i></i></div>
+
+    <section id="progress" hidden>
+      <h2>Search process</h2>
+      <ol id="steps" aria-live="polite"></ol>
+    </section>
+
+    <div id="results" hidden>
+      <section>
+        <h2>IVFFlat clusters</h2>
+        <p id="cluster-summary"></p>
+        <div id="clusters"></div>
+      </section>
+      <section>
+        <h2>Cosine similarity</h2>
+        <p id="cosine-summary"></p>
+        <div class="score-table" tabindex="0" aria-label="Cosine similarities">
+          <table>
+            <thead><tr><th>Passage</th><th>Cluster</th><th>Dot product</th><th>Query norm</th><th>Passage norm</th><th>Cosine</th></tr></thead>
+            <tbody id="scores"></tbody>
+          </table>
+        </div>
+      </section>
+      <section>
+        <h2>Top 5 documents</h2>
+        <ol id="documents"></ol>
+      </section>
+      <section>
+        <h2>Qwen 7B response</h2>
+        <div id="answer" aria-live="polite"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

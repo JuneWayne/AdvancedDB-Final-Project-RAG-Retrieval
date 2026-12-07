@@ -1,0 +1,53 @@
+name: Publish patrol search
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/configure-pages@v5
+      - name: Configure the public API address
+        env:
+          PATROL_API_URL: ${{ vars.PATROL_API_URL }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          address = os.environ["PATROL_API_URL"].strip()
+          if address:
+              url = urlsplit(address)
+              if (url.scheme != "https" or not url.hostname or url.username or url.password
+                      or url.path not in ("", "/") or url.query or url.fragment):
+                  raise SystemExit("Set PATROL_API_URL to the public HTTPS origin of the Docker API.")
+              config = Path("web/config.js")
+              config.write_text("window.PATROL_API_URL = " + json.dumps(address) + ";\n" + config.read_text())
+          PY
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: web
+      - name: Publish the HTML and assets
+        id: deployment
+        uses: actions/deploy-pages@v4
