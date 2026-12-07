@@ -40,7 +40,7 @@ h2 { margin: .45rem 0; font-size: 1.3rem; }
 #map .query { stroke: #595959; stroke-width: 3; fill: white; }
 #map text { font-size: 12px; fill: #292929; paint-order: stroke; stroke: white; stroke-width: 3px; }
 .legend, .sources { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; }
-.legend, #formula, #cluster-summary, #cosine-summary { font-size: .85rem; line-height: 1.45; }
+.legend, #cosine-summary { font-size: .85rem; line-height: 1.45; }
 .legend { margin-top: .35rem; }
 .score-table { max-height: 16rem; min-height: 5rem; overflow: auto; border-block: 1px solid #cfcfcf; }
 table { border-collapse: collapse; width: 100%; font-size: .78rem; font-variant-numeric: tabular-nums; }

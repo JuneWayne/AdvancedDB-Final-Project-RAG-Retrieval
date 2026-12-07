@@ -115,30 +115,16 @@ async function showTrace(trace, map, query, current, frameDelay) {
         if (map) drawMap(map, query, lists.slice(0, count).map(row => row.cluster_id));
         renderScores(trace.comparisons.slice(previous, end), trace);
         previous = end;
-        get("cluster-summary").textContent = "Nearest center: " + trace.clusters[0].cluster_id +
-            ". Showing " + count + " of " + lists.length + " searched lists.";
         get("cosine-summary").textContent = "Showing " + end + " of " + trace.indexed_count + " passage scores.";
         await delay(frameDelay);
     }
     if (!current()) return;
-    get("cluster-summary").textContent = "IVFFlat searched " + lists.length + " of " + trace.clusters.length +
-        " lists and compared " + trace.candidates.length + " passages. Nearest center: " + trace.clusters[0].cluster_id + ". The map projects 768 dimensions into two.";
-    if (map && map.members.length < trace.indexed_count)
-        get("cluster-summary").textContent += " The map shows " + map.members.length + " sampled passages.";
     get("cosine-summary").textContent += " Shading marks passages from searched lists.";
-}
-
-function renderCalculation(question, trace) {
-    const top = trace.comparisons[0];
-    get("formula").textContent = "“" + question + "” · " + formula + (top ? ". " + passageName(top) + ": " +
-        number(top.dot_product) + " ÷ (" + number(trace.query_norm) + " × " +
-        number(top.vector_norm) + ") ≈ " + number(top.cosine_similarity) : "");
 }
 
 const questionInput = get("question");
 const button = form.querySelector("button");
 const progress = get("progress");
-const formula = get("formula").textContent;
 let currentRevision = 0;
 let previewSession = 0;
 let lastInput = "";
@@ -228,8 +214,7 @@ function resetSearch(question) {
     if (question) return currentRevision;
     previewSession++;
     get("results").hidden = true;
-    get("formula").textContent = formula;
-    for (const id of ["step", "map", "scores", "cluster-summary", "cosine-summary", "answer", "documents"])
+    for (const id of ["step", "map", "scores", "cosine-summary", "answer", "documents"])
         get(id).replaceChildren();
     return currentRevision;
 }
@@ -249,7 +234,6 @@ async function runQuery(question, revision) {
         ]);
         if (current() && get("results").hidden) {
             drawMap(map, null);
-            get("cluster-summary").textContent = "Each dot is a passage. Diamonds mark the cluster centers. The map projects 768 dimensions into two.";
         }
         let displayed = false;
         for (;;) {
@@ -266,7 +250,6 @@ async function runQuery(question, revision) {
                 if (get("results").hidden) drawMap(map, job.query_xy);
             }
             if (job.trace && !displayed) {
-                renderCalculation(question, job.trace);
                 await showTrace(job.trace, map, job.query_xy, current, 120);
                 if (!current()) return;
                 const original = [...job.trace.documents].sort((a,b) => (a.cosine_rank || 0) - (b.cosine_rank || 0));
