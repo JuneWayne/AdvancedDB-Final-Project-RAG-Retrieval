@@ -16,6 +16,7 @@ CLI = [sys.executable, str(ROOT / "src/report_search.py")]
 
 def ask(collection, question, *options):
     command = [*CLI, "--collection", collection, "ask", question, *options, "--json"]
+    # Read the actual CLI response from a separate process.
     return json.loads(subprocess.check_output(command, text=True))
 
 
@@ -23,6 +24,7 @@ def check_answers(collection):
     question = json.loads((ROOT / "data/patrol-date-question.jsonl").read_text())["question_text"]
     # A later invocation must use the persisted index and return the supporting page.
     reply = ask(collection, question)
+    # Ignore capitalization when checking the generated dates.
     answer = reply["answer"].casefold()
     if "july 18, 1942" not in answer or "august 6, 1942" not in answer:
         raise AssertionError(f"Unexpected answer: {reply['answer']}")
@@ -45,6 +47,7 @@ def check_answers(collection):
         "--hull",
         "SS-118",
     )
+    # Require the first patrol's date line from the correct part of S-13's record.
     if not any(
         row["pdf_filename"] == "SS-118_S-13.pdf"
         and row["page_number"] == 5
@@ -59,10 +62,12 @@ def check_answers(collection):
 def main():
     # Give each run a fresh schema so a previous build cannot hide an ingestion failure.
     collection = "test_" + uuid4().hex
+    # Build through the same entry point that a teammate would use.
     subprocess.run([*CLI, "--collection", collection, "build"], check=True)
     try:
         check_answers(collection)
     finally:
+        # Remove this run's temporary collection even when the answer check fails.
         connection, schema = connect(collection)
         with connection:
             connection.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))

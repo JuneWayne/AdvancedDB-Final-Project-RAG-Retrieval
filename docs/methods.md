@@ -2,6 +2,12 @@
 
 If we ask when S-11’s fifth patrol began and ended, page 24 gives us July 18 through August 6, 1942. The heading identifies the patrol and the line below it gives the dates. We want the search to return both so we can check the answer against the original page. [Hugging Face dataset](https://huggingface.co/datasets/wfzimmerman/us-submarine-war-patrol-reports) · [Database diagram](database-design.md)
 
+## How a question reaches the reports
+
+GitHub Pages serves the search form. It sends the question through a Cloudflare tunnel to the Python API in Docker. PostgreSQL stores the OCR pages, passage vectors and keyword index. The GPU runs the question encoder, BGE reranker and Qwen.
+
+For the S-11 question, IVFFlat can find passages about patrol dates while BM25 can find the exact hull name. Reciprocal rank fusion combines the two lists. BGE reads each candidate alongside the question and ranks the passages. Qwen receives one excerpt per selected page and uses those excerpts to write the cited answer. A separate exact cosine scan shows how the approximate search compares with a search across every vector. [API](../src/web_server.py) · [Archive search](../src/search_trace.py)
+
 ## How we split a report into passages
 
 We can split a page into windows of 300 tokens and repeat the last 50 tokens in the next window. We can also split at dates, headings and paragraph breaks. This usually keeps a dated entry together. When an entry exceeds 300 tokens, we use overlapping windows.
@@ -12,7 +18,7 @@ We use the tokenizer from `google/embeddinggemma-2` to count tokens. We save the
 
 **Exact cosine search** compares the question vector with every eligible passage vector. A smaller angle gives a higher score. For example, we can filter by S-11 and save the ten closest passages for comparison.
 
-**IVFFlat** uses k-means to group similar vectors into lists. If we search the four closest lists out of 32, we score the passages in those four. A closer passage in the fifth list can still go missing. We plan to compare 1, 4 and 16 probes with the same model, passages and hull filter. [Course lab](https://researcher111.github.io/AdvanceDatabase/labs/lab-09/microvector.html) · [pgvector](https://github.com/pgvector/pgvector#ivfflat)
+**IVFFlat** uses k-means to group similar passage vectors into 512 lists when we build the archive. Each question starts with the two nearest lists. The search ranks their passages by cosine similarity and visits another list if it still needs five distinct pages. A closer passage in an unsearched list can go missing. [Course lab](https://researcher111.github.io/AdvanceDatabase/labs/lab-09/microvector.html) · [pgvector](https://github.com/pgvector/pgvector#ivfflat)
 
 **BM25** looks for words from the question. If we ask when S-11 reached Balboa, a passage that mentions Balboa gets credit for the port name. A rare word counts more than a common one. BM25 accounts for passage length and gives each repetition a little less weight.
 

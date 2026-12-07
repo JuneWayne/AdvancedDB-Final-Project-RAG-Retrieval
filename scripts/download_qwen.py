@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 
 REVISION = "bb5d59e06d9551d752d08b292a50eb208b07ab1f"
 BASE_URL = f"https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/{REVISION}"
+# Record the expected byte length and SHA-256 digest for each model shard.
 SHARDS = [
     (
         "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf",
@@ -32,6 +33,7 @@ def file_digest(path):
 
 def download_shard(directory, filename, size, expected_digest):
     destination = directory / filename
+    # Check the file size before paying the cost of hashing a cached shard.
     if (
         destination.exists()
         and destination.stat().st_size == size
@@ -42,10 +44,12 @@ def download_shard(directory, filename, size, expected_digest):
 
     # Fetch independent byte ranges so a slow connection or a retry affects only one block.
     with TemporaryDirectory(dir=directory, prefix=".qwen-") as temporary:
+        # Keep incomplete bytes outside the directory entries used by the model server.
         unfinished = Path(temporary) / filename
         unfinished.touch()
 
         def fetch_block(start):
+            # The HTTP Range header expects the position of the last byte to download.
             end = min(start + BLOCK_SIZE, size) - 1
             request = Request(
                 f"{BASE_URL}/{filename}?part={start}", headers={"Range": f"bytes={start}-{end}"}
@@ -56,19 +60,24 @@ def download_shard(directory, filename, size, expected_digest):
                         # An upstream server can ignore a range request. Verify the range before writing at this offset.
                         if response.headers.get("Content-Range") != f"bytes {start}-{end}/{size}":
                             raise OSError("Unexpected byte range from the model repository")
+                        # Write this block at its assigned offset even when another block finishes first.
                         output.seek(start)
                         shutil.copyfileobj(response, output, length=1024 * 1024)
+                        # Compare the next write position with the exclusive end of the block.
                         if output.tell() != end + 1:
                             raise OSError("Incomplete model download")
                     return
                 except OSError:
                     if attempt == 3:
                         raise
+                    # Increase the retry delay after each failed attempt.
                     time.sleep(2**attempt)
 
         print(f"Downloading {filename} ({size / 1e9:.2f} GB)", flush=True)
         with ThreadPoolExecutor(max_workers=8) as workers:
+            # Wait for all byte ranges before checking the complete shard.
             list(workers.map(fetch_block, range(0, size, BLOCK_SIZE)))
+        # Verify the assembled file against the pinned model release.
         if file_digest(unfinished) != expected_digest:
             raise ValueError(f"Checksum failed for {filename}")
         # The server sees either the old file or the complete verified replacement.

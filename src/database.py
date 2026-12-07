@@ -30,25 +30,31 @@ SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 
 
 def connect(collection):
+    # Restrict collection names before using them in a schema identifier.
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", collection):
         raise ValueError(
             "Use a collection name with up to 40 lowercase letters, digits or underscores."
         )
+    # Return named columns so the search and citation code can read the same rows.
     connection = psycopg.connect(os.environ.get("DATABASE_URL", DEFAULT_DATABASE), row_factory=dict_row)
     # The prefix keeps project collections separate from existing application schemas.
     schema = "patrol_" + collection
+    # Resolve collection tables first and pgvector operators in the shared public schema.
     connection.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
     return connection, schema
 
 
 def vector_literal(vector):
+    # Convert the numeric array to the bracketed syntax that pgvector accepts.
     return str(vector.tolist())
 
 
 def insert_page(connection, page, dataset_revision, method, encoder):
     page_key = source_page_key(page)
+    # Tie the page ID to both the source coordinates and the dataset revision.
     page_id = stable_id(dataset_revision, *page_key)
     text = page["ocr_text"]
+    # Store the whole OCR page before splitting it into passages.
     connection.execute(
         """INSERT INTO report_pages (page_id, hull_number, pdf_filename, report_part,
                page_number, boat_name, original_ocr_text, ocr_model_name, ocr_character_count,
@@ -70,26 +76,33 @@ def insert_page(connection, page, dataset_revision, method, encoder):
 
     # Embed the boat title for context but keep the original passage as the evidence.
     prefix = passage_prefix(page)
+    # Add boat context to the model input for each span on the page.
     inputs = [prefix + text[start:end] for start, end, _ in spans]
+    # Encode the spans in order so their vectors match their character offsets.
     vectors = encoder.encode(inputs)
     with connection.cursor() as cursor:
+        # Pair every span with exactly one vector and assign its position on the page.
         for position, ((start, end, token_count), vector) in enumerate(
             zip(spans, vectors, strict=True)
         ):
             row, postings = passage_rows(page_id, method, position, start, end, token_count, text)
+            # Insert the passage before writing rows that reference its ID.
             cursor.execute("INSERT INTO passages VALUES (%s,%s,%s,%s,%s,%s,%s,%s)", row)
             cursor.execute(
                 "INSERT INTO passage_embeddings VALUES (%s, %s::vector)",
                 (row[0], vector_literal(vector)),
             )
+            # Write one posting per distinct word for BM25.
             cursor.executemany("INSERT INTO keyword_postings VALUES (%s,%s,%s)", postings)
 
 
 def import_metadata(connection, metadata_dir):
     """We link a publisher record to a page when its source fields identify one OCR copy."""
+    # These three publisher files describe pages, patrol dates and possible events.
     for filename in ("page_signals.csv", "patrol_periods.csv", "event_candidates.csv"):
         with (metadata_dir / filename).open(newline="", encoding="utf-8") as stream:
             for row in csv.DictReader(stream):
+                # Match the PDF and hull as well as the page number across report parts.
                 pages = connection.execute(
                     """SELECT page_id FROM report_pages WHERE hull_number=%s AND pdf_filename=%s
                        AND page_number=%s AND (%s::text IS NULL OR report_part=%s)""",
@@ -101,11 +114,14 @@ def import_metadata(connection, metadata_dir):
                         row.get("part"),
                     ),
                 ).fetchall()
+                # A sample collection can omit a page named in the publisher metadata.
                 if not pages:
                     continue
+                # Refuse an ambiguous citation when the source fields match several pages.
                 if len(pages) > 1:
                     raise ValueError(f"Ambiguous source page in {filename}: {row['source_pdf']}")
                 page_id = pages[0]["page_id"]
+                # Preserve the publisher's full signal record alongside its verdict.
                 if filename == "page_signals.csv":
                     connection.execute(
                         "INSERT INTO page_signals VALUES (%s,%s,%s)",
@@ -115,6 +131,7 @@ def import_metadata(connection, metadata_dir):
                     connection.execute(
                         "INSERT INTO patrol_period_candidates VALUES (%s,%s,%s,%s,%s,%s,%s)",
                         (
+                            # Use the evidence text to distinguish date candidates on the same page.
                             stable_id(str(page_id), row["evidence"]),
                             page_id,
                             row["patrol_number"],
@@ -125,6 +142,7 @@ def import_metadata(connection, metadata_dir):
                         ),
                     )
                 else:
+                    # Keep the event ID and its supporting OCR excerpt together.
                     connection.execute(
                         "INSERT INTO event_candidates VALUES (%s,%s,%s,%s,%s)",
                         (
@@ -138,6 +156,7 @@ def import_metadata(connection, metadata_dir):
 
 
 def build_collection(connection, schema, args):
+    # The input fingerprint covers the page file and any supplied metadata.
     sources = [args.pages]
     if args.metadata_dir:
         sources.extend(
@@ -147,8 +166,10 @@ def build_collection(connection, schema, args):
     hashes = []
     for path in sources:
         with path.open("rb") as stream:
+            # Hash the file bytes so a changed source invalidates a previous build.
             hashes.append(hashlib.file_digest(stream, "sha256").hexdigest())
     fingerprint = ":".join(hashes)
+    # Record the inputs and index settings used to identify a repeat build.
     settings = (
         args.dataset_revision,
         args.chunking,
@@ -162,9 +183,11 @@ def build_collection(connection, schema, args):
     # Serialize builds for this collection before checking whether its schema exists.
     connection.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (schema,))
     connection.execute("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public")
+    # Check for a previous build while holding the collection lock.
     exists = connection.execute("SELECT to_regnamespace(%s) IS NOT NULL AS found", (schema,)).fetchone()
     if exists["found"]:
         previous = connection.execute("SELECT * FROM collection_settings").fetchone()
+        # Reuse the collection only when all stored settings match.
         if previous and tuple(previous.values()) == settings:
             return "This collection already contains the same pages and settings."
         raise ValueError(
@@ -172,10 +195,13 @@ def build_collection(connection, schema, args):
         )
 
     connection.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+    # Create the tables before importing any pages.
     connection.execute(SCHEMA_FILE.read_text())
     connection.execute("INSERT INTO collection_settings VALUES (%s,%s,%s,%s,%s,%s)", settings)
+    # Reuse one encoder across the collection.
     encoder = PassageEncoder()
     with args.pages.open(encoding="utf-8") as stream:
+        # Keep the source line number so a malformed page can be found again.
         for line_number, line in enumerate(stream, start=1):
             if line.strip():
                 try:
@@ -185,12 +211,15 @@ def build_collection(connection, schema, args):
                 except (KeyError, ValueError) as error:
                     raise ValueError(f"{args.pages}, line {line_number}: {error}") from error
     if args.metadata_dir:
+        # Resolve the metadata after all source page IDs exist.
         import_metadata(connection, args.metadata_dir)
 
     # IVFFlat learns its cluster centers from the vectors already in the table.
     passage_count = connection.execute("SELECT count(*) AS total FROM passages").fetchone()["total"]
+    # Each requested list needs at least one passage in the training set.
     if passage_count < args.lists:
         raise ValueError(f"Found {passage_count} passages. Choose between 1 and that many lists.")
+    # Measure index construction separately from OCR import and encoding.
     started = perf_counter()
     connection.execute(
         sql.SQL("""CREATE INDEX passage_cosine_index ON passage_embeddings
@@ -199,6 +228,7 @@ def build_collection(connection, schema, args):
         )
     )
     build_seconds = perf_counter() - started
+    # Refresh planner statistics after the bulk insert and index build.
     connection.execute("ANALYZE passage_embeddings")
     return (
         f"Indexed {passage_count} passages in {schema}. IVFFlat built in {build_seconds:.3f} seconds."

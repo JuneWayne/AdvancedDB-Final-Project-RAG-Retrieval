@@ -5,6 +5,7 @@ CREATE TABLE collection_settings (
     embedding_model text NOT NULL,
     embedding_revision text NOT NULL,
     index_lists integer NOT NULL CHECK (index_lists > 0),
+    -- Fingerprint the source files so a rebuild can detect changed input.
     source_fingerprint text NOT NULL
 );
 
@@ -20,6 +21,7 @@ CREATE TABLE report_pages (
     ocr_model_name text NOT NULL,
     ocr_character_count integer NOT NULL,
     source_description text NOT NULL,
+    -- Distinguish separate OCR copies of the same printed page.
     source_occurrence integer NOT NULL DEFAULT 1,
     UNIQUE (hull_number, pdf_filename, report_part, page_number, source_occurrence)
 );
@@ -28,10 +30,12 @@ CREATE TABLE report_pages (
 CREATE TABLE passages (
     passage_id uuid PRIMARY KEY,
     page_id uuid NOT NULL REFERENCES report_pages,
+    -- Count passage positions from zero within each stored OCR copy.
     position_on_page integer NOT NULL,
     start_character integer NOT NULL,
     end_character_exclusive integer NOT NULL CHECK (end_character_exclusive > start_character),
     passage_text text NOT NULL,
+    -- Count model tokens for the window size and words for BM25 length adjustment.
     token_count integer NOT NULL,
     word_count integer NOT NULL,
     UNIQUE (page_id, position_on_page)
@@ -39,6 +43,7 @@ CREATE TABLE passages (
 
 -- The collection fixes the model revision so each passage needs only one vector here.
 CREATE TABLE passage_embeddings (
+    -- Use the passage key to join a search hit to its text and page.
     passage_id uuid PRIMARY KEY REFERENCES passages,
     embedding vector(768) NOT NULL
 );
@@ -48,6 +53,7 @@ CREATE TABLE keyword_postings (
     word text NOT NULL,
     passage_id uuid NOT NULL REFERENCES passages,
     occurrence_count integer NOT NULL,
+    -- Order the key by word so a lookup can go directly to matching passages.
     PRIMARY KEY (word, passage_id)
 );
 
@@ -55,6 +61,7 @@ CREATE TABLE keyword_postings (
 CREATE TABLE page_signals (
     page_id uuid PRIMARY KEY REFERENCES report_pages,
     page_format text NOT NULL,
+    -- Preserve the complete publisher record for fields outside the normalized schema.
     source_fields jsonb NOT NULL
 );
 
@@ -62,6 +69,7 @@ CREATE TABLE patrol_period_candidates (
     patrol_period_id uuid PRIMARY KEY,
     page_id uuid NOT NULL REFERENCES report_pages,
     patrol_number text NOT NULL,
+    -- Keep the publisher's date spelling so uncertain OCR remains visible.
     start_date_text text NOT NULL,
     end_date_text text NOT NULL,
     evidence_text text NOT NULL,
@@ -73,6 +81,7 @@ CREATE TABLE event_candidates (
     page_id uuid NOT NULL REFERENCES report_pages,
     event_categories text NOT NULL,
     evidence_text text NOT NULL,
+    -- Allow a missing confidence score when the publisher did not supply one.
     extraction_confidence double precision
 );
 
@@ -81,9 +90,11 @@ CREATE TABLE evaluation_questions (
     question_id text PRIMARY KEY,
     question_text text NOT NULL,
     author_name text NOT NULL,
+    -- Use the set name to report team and partner questions separately.
     question_set text NOT NULL
 );
 
+-- Tie each label to a location in the source page independently of the chunking method.
 CREATE TABLE evidence_spans (
     question_id text NOT NULL REFERENCES evaluation_questions,
     page_id uuid NOT NULL REFERENCES report_pages,

@@ -191,9 +191,11 @@ let answerTimer;
 let wantsAnswer = false;
 let readyPreview;
 let activeAnswer;
+// Wait for a 750 ms pause before requesting an answer to the latest edit.
 const answerPauseMs = 750;
 
 function loadMap() {
+    // Share one map request across edits to the question.
     if (!mapPromise) mapPromise = Promise.resolve().then(() => readJson(window.patrolApiBase() + "/api/index-map")).then(map => {
         if (map.coverage) {
             get("coverage-pages").textContent = map.coverage.pages.toLocaleString("en-US");
@@ -201,6 +203,7 @@ function loadMap() {
         }
         return map;
     }).catch(error => {
+        // Clear the failed request so a later edit can retry.
         mapPromise = undefined;
         throw error;
     });
@@ -210,6 +213,7 @@ function loadMap() {
 function cancelPendingAnswer() {
     clearTimeout(answerTimer);
     wantsAnswer = false;
+    // Discard the ranked passages from the previous question.
     readyPreview = undefined;
     if (activeAnswer) {
         const old = activeAnswer;
@@ -220,10 +224,12 @@ function cancelPendingAnswer() {
 }
 
 async function answerWhenReady() {
+    // Start generation only for a finished preview of the current input.
     if (!wantsAnswer || activeAnswer || !readyPreview || readyPreview.revision !== currentRevision) return;
     const {id, revision, rendered} = readyPreview;
     const api = window.patrolApiBase();
     const url = api + "/api/answer/" + encodeURIComponent(id);
+    // Reuse the preview job ID so the server can answer from the same passages.
     activeAnswer = {url, started:readJson(url, {method:"POST"})};
     button.disabled = true;
     try {
@@ -231,6 +237,7 @@ async function answerWhenReady() {
         await rendered;
         while (revision === currentRevision) {
             const job = await readJson(api + "/api/search/" + encodeURIComponent(id));
+            // A user can edit the question while a poll is in flight.
             if (revision !== currentRevision) return;
             if (job.stage === "error") throw new Error(job.error);
             if (job.stage === "waiting") get("step").textContent = "Your pages are ready. Your answer is waiting for Qwen2.5-7B-Instruct.";
@@ -249,6 +256,7 @@ async function answerWhenReady() {
     } catch (error) {
         if (revision === currentRevision) get("step").textContent = error.message;
     } finally {
+        // Only the current answer can release the state for this question.
         if (revision === currentRevision) {
             activeAnswer = undefined;
             readyPreview = undefined;
@@ -260,14 +268,17 @@ async function answerWhenReady() {
 
 function requestAnswer() {
     clearTimeout(answerTimer);
+    // Remember the answer request even if retrieval is still running.
     wantsAnswer = true;
     answerWhenReady();
 }
 
 function resetSearch(question) {
     cancelPendingAnswer();
+    // Give the new text a revision so older responses can be identified.
     currentRevision++;
     clearTimeout(previewTimer);
+    // Discard any preview that was queued for the previous text.
     pendingPreview = undefined;
     button.disabled = false;
     progress.hidden = !question;
@@ -290,6 +301,7 @@ async function runQuery(question, revision) {
     const rendered = new Promise(resolve => { finishRendering = resolve; });
     try {
         const api = window.patrolApiBase();
+        // Submit the question while any outstanding map request completes.
         const [map, submission] = await Promise.all([
             loadMap(),
             readJson(api + "/api/preview", {
@@ -302,6 +314,7 @@ async function runQuery(question, revision) {
         let mapAnimation;
         let lastScoredCount = -1;
         for (;;) {
+            // Poll by job ID to get the backend's latest search stage and scores.
             const job = await readJson(api + "/api/search/" + encodeURIComponent(submission.id));
             if (!current()) {
                 // Finish polling the old preview before sending the latest edit to the single worker.
@@ -311,6 +324,7 @@ async function runQuery(question, revision) {
             }
             if (job.stage === "error") throw new Error(job.error);
             if (job.stage === "ready" && revision === currentRevision) {
+                // Save the ranked job so a typing pause or form submission can request generation.
                 readyPreview = {id:submission.id, revision, rendered};
                 answerWhenReady();
             }
@@ -366,11 +380,13 @@ async function runQuery(question, revision) {
 }
 
 async function pumpPreview() {
+    // Allow only one preview request at a time from this browser.
     if (previewRunning) return;
     previewRunning = true;
     try {
         while (pendingPreview) {
             const {question, revision} = pendingPreview;
+            // An edit during this request can replace the next pending preview.
             pendingPreview = undefined;
             await runQuery(question, revision);
         }
@@ -382,6 +398,7 @@ async function pumpPreview() {
 function editQuestion(event) {
     const question = questionInput.value.trim();
     if (question === lastInput) {
+        // After text composition finishes, restart the answer timer even if the text matches.
         if (event?.type === "compositionend" && question && !wantsAnswer) {
             clearTimeout(answerTimer);
             answerTimer = setTimeout(requestAnswer, answerPauseMs);
@@ -395,6 +412,7 @@ function editQuestion(event) {
         burstStart = 0;
         return;
     }
+    // Wait for the user to finish composing a character before scheduling generation.
     if (!event?.isComposing) answerTimer = setTimeout(requestAnswer, answerPauseMs);
     get("step").textContent = "Updating passage scores.";
     if (firstEdit) {
@@ -407,6 +425,7 @@ function editQuestion(event) {
     }
     // While typing continues, cap the wait so a preview can start before the reader finishes.
     if (!burstStart) burstStart = performance.now();
+    // Start the first preview immediately and limit the delay across consecutive edits.
     const wait = firstEdit ? 0 : Math.min(180, Math.max(0, 500 - (performance.now() - burstStart)));
     previewTimer = setTimeout(() => {
         burstStart = 0;
@@ -416,6 +435,7 @@ function editQuestion(event) {
 }
 
 questionInput.addEventListener("keydown", event => {
+    // Complete the suggested question only for an unmodified Tab in an empty field.
     if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ||
         event.isComposing || questionInput.value || !questionInput.placeholder) return;
     event.preventDefault();
@@ -426,6 +446,7 @@ questionInput.addEventListener("keydown", event => {
 questionInput.addEventListener("focus", () => {
     loadMap().catch(() => {}); // runQuery reports failures when the reader enters a question.
 }, {once:true});
+// Pause automatic generation while the reader composes text.
 questionInput.addEventListener("compositionstart", () => clearTimeout(answerTimer));
 questionInput.addEventListener("input", editQuestion);
 questionInput.addEventListener("compositionend", editQuestion);
@@ -440,11 +461,13 @@ form.addEventListener("submit", event => {
     get("response").hidden = true;
     get("step").textContent = "Searching the patrol reports.";
     editQuestion();
+    // An explicit search can request generation before the typing timer fires.
     requestAnswer();
     if (!readyPreview && !previewRunning && !pendingPreview) {
         get("scores").replaceChildren();
         get("ranking-stage").textContent = "";
         updatePendingQuery(question);
+        // Replace the delayed preview with an immediate request for this revision.
         clearTimeout(previewTimer);
         pendingPreview = {question, revision:currentRevision};
         pumpPreview();

@@ -17,13 +17,17 @@ COMPARISON_LIMIT = 100
 
 def prepare_trace(connection):
     """At startup we use pageinspect to read the stored IVFFlat centers and list membership."""
+    # Allow only one snapshot builder per collection at a time.
     connection.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema() || '/ivf-trace'))")
+    # Keep embedding rows stable while reading their physical locations.
     connection.execute("LOCK TABLE passage_embeddings IN SHARE MODE")
+    # Read the index identity and its size in PostgreSQL blocks.
     index_file = connection.execute("""
         SELECT pg_relation_filenode('passage_cosine_index') AS file_id,
                'passage_cosine_index'::regclass::text AS index_name,
                pg_relation_size('passage_cosine_index') / current_setting('block_size')::int AS blocks
         """).fetchone()
+    # Store the physical centers and the list assigned to each passage.
     connection.execute("""
         CREATE TABLE IF NOT EXISTS ivf_trace_centers (
             cluster_id integer PRIMARY KEY, center vector(768) NOT NULL, index_file oid NOT NULL
@@ -32,6 +36,7 @@ def prepare_trace(connection):
             passage_id uuid PRIMARY KEY REFERENCES passage_embeddings, cluster_id integer NOT NULL
                 REFERENCES ivf_trace_centers
         )""")
+    # A matching file ID means the snapshot belongs to this index build.
     if connection.execute(
         "SELECT 1 FROM ivf_trace_centers WHERE index_file = %s LIMIT 1", (index_file["file_id"],)
     ).fetchone():
@@ -40,10 +45,12 @@ def prepare_trace(connection):
     # The server has no SQL view of IVFFlat list centers. Read the physical index once.
     # After REINDEX, the new file ID triggers a fresh snapshot in the same transaction.
     connection.execute("CREATE EXTENSION IF NOT EXISTS pageinspect WITH SCHEMA public")
+    # Discard the old snapshot before inserting the replacement rows.
     connection.execute("TRUNCATE ivf_trace_members, ivf_trace_centers")
 
     @lru_cache(maxsize=4)
     def block_group(start):
+        # Read adjacent blocks together to reduce database round trips.
         rows = connection.execute(
             """SELECT public.get_raw_page(%s, n) AS bytes
                FROM generate_series(%s::bigint, %s::bigint) n ORDER BY n""",
@@ -52,19 +59,26 @@ def prepare_trace(connection):
         return [row["bytes"] for row in rows]
 
     def read_block(block_number):
+        # Round down to the first block in this group of 128.
         start = block_number // 128 * 128
+        # Use the offset within the cached group to locate the requested block.
         return block_group(start)[block_number - start]
 
     meta = read_block(0)
+    # Read the index signature, layout version, vector width and number of lists.
     magic, version, dimensions, list_count = struct.unpack_from("<IIHH", meta, 24)
+    # Verify the format before interpreting offsets inside the file.
     if (magic, version, dimensions) != (0x14FF1A7, 1, 768):
         raise ValueError("The trace requires a little-endian pgvector IVFFlat v1 index on vector(768).")
 
     def list_items(first_block):
         block_number = first_block
+        # Follow the block chain until its end marker.
         while block_number != END_OF_CHAIN:
             block = read_block(block_number)
+            # Locate the end of the line pointers and the start of the page metadata.
             lower, _, special = struct.unpack_from("<HHH", block, 12)
+            # Read the link to the next block from the metadata area.
             next_block, _, page_id = struct.unpack_from("<IHH", block, special)
             if page_id != 0xFF84:
                 raise ValueError("The index contains an unexpected IVFFlat page.")
@@ -72,7 +86,9 @@ def prepare_trace(connection):
             for pointer in range(24, lower, 4):
                 flags = struct.unpack_from("<I", block, pointer)[0]
                 if (flags >> 15) & 3 == 1:  # LP_NORMAL
+                    # The low 15 bits hold the byte offset of the tuple.
                     offset = flags & 0x7FFF
+                    # The upper bits hold its length in bytes.
                     yield block[offset : offset + (flags >> 17)]
             block_number = next_block
 
@@ -85,25 +101,33 @@ def prepare_trace(connection):
     }
     members = []
     centers = []
+    # Block one starts the list directory. Assign one ID per center in directory order.
     for cluster_id, item in enumerate(list_items(1), start=1):
+        # The start of the directory entry points to the first block of members.
         first_member_block = struct.unpack_from("<I", item)[0]
         if struct.unpack_from("<H", item, 12)[0] != dimensions:
             raise ValueError("IVFFlat center dimensions disagree with the index header.")
+        # Read the center coordinates directly as 32-bit floats.
         center = np.frombuffer(item, dtype="<f4", count=dimensions, offset=16)
         centers.append((cluster_id, vector_literal(center), index_file["file_id"]))
         for entry in list_items(first_member_block):
+            # A tuple identifies its table row by a block number and slot.
             high, low, slot = struct.unpack_from("<HHH", entry)
+            # Combine the two halves of the block number to recover the table row address.
             passage_id = locations.pop(f"({high * 65536 + low},{slot})", None)
             if passage_id is not None:
                 members.append((passage_id, cluster_id))
+    # Require every visible embedding and every expected center to appear in the snapshot.
     if locations or len(centers) != list_count:
         raise ValueError("The IVFFlat snapshot does not cover every indexed passage and list.")
 
     with connection.cursor() as cursor:
         cursor.executemany("INSERT INTO ivf_trace_centers VALUES (%s,%s::vector,%s)", centers)
+        # Stream the larger membership table after writing its parent centers.
         with cursor.copy("COPY ivf_trace_members (passage_id, cluster_id) FROM STDIN") as copy:
             for member in members:
                 copy.write_row(member)
+    # Index membership by list so queries can find its passages directly.
     connection.execute(
         "CREATE INDEX IF NOT EXISTS trace_list_members ON ivf_trace_members (cluster_id, passage_id)"
     )
@@ -130,6 +154,7 @@ def score_passages(connection, query, limit, *, exact):
         """,
         {"query": query, "limit": limit},
     ).fetchall()
+    # Record one-based cosine ranks before any reranking occurs.
     for rank, row in enumerate(rows, start=1):
         row["rank"] = rank
     return rows
@@ -137,7 +162,9 @@ def score_passages(connection, query, limit, *, exact):
 
 def search_trace(connection, query_vector, probes=2, *, comparison_future=None):
     """We record the passages the index searched and keep the highest-ranked passage from each page."""
+    # Convert the query to the same precision as the stored embeddings.
     query = vector_literal(np.asarray(query_vector, dtype=np.float32))
+    # Count the members of each list and order the centers against the query.
     clusters = connection.execute(
         """
         SELECT cluster_id, 1 - (center <=> %s::vector) AS cosine_similarity,
@@ -150,26 +177,33 @@ def search_trace(connection, query_vector, probes=2, *, comparison_future=None):
     if not clusters:
         raise ValueError("Build the IVFFlat trace before searching.")
     indexed_count = sum(cluster["passage_count"] for cluster in clusters)
+    # Keep the probe count within the number of lists in this index.
     probe_count = min(max(1, probes), len(clusters))
     query_norm = float(np.linalg.norm(np.asarray(query_vector, dtype=np.float64)))
 
     # LIMIT covers the whole collection so the native index returns every row in the probed lists.
     connection.execute("SET LOCAL enable_seqscan = off")
+    # Let this loop control when the search expands into another list.
     connection.execute("SET LOCAL ivfflat.iterative_scan = off")
     while True:
         connection.execute("SELECT set_config('ivfflat.probes', %s, true)", (str(probe_count),))
         candidates = score_passages(connection, query, indexed_count, exact=False)
+        # Several passages from one printed page count as one candidate page here.
         best_passages = first_pages(candidates, 5)
         if len(best_passages) >= 5 or probe_count == len(clusters):
             break
+        # Search one additional list if the current results cover too few pages.
         probe_count += 1
+    # Let the planner choose its normal scan for later queries.
     connection.execute("SET LOCAL enable_seqscan = on")
 
     # A centroid tie can change the last selected list. Use the actual scan membership.
     probed = {row["cluster_id"] for row in candidates}
     for cluster in clusters:
+        # An empty list has no returned passage to identify it.
         if len(probed) < probe_count and cluster["passage_count"] == 0:
             probed.add(cluster["cluster_id"])
+    # Check the recorded list count against the actual probe budget.
     if len(probed) != probe_count:
         raise ValueError("The database query did not scan the requested number of IVFFlat lists.")
     for index, cluster in enumerate(clusters):
@@ -178,6 +212,7 @@ def search_trace(connection, query_vector, probes=2, *, comparison_future=None):
 
     # Exact comparisons also include vectors outside the probed lists and never select a result.
     comparisons = (
+        # Reuse the exact scan running on a separate connection when available.
         comparison_future.result()
         if comparison_future is not None
         else score_passages(connection, query, COMPARISON_LIMIT, exact=True)
@@ -201,6 +236,7 @@ def search_trace(connection, query_vector, probes=2, *, comparison_future=None):
 
 
 def fetch_documents(connection, passage_ids, query):
+    # Fetch both the matching excerpt and the complete OCR page behind its citation.
     rows = connection.execute(
         """
         SELECT passage_id, page_id, position_on_page, passage_text, original_ocr_text, start_character,
@@ -219,13 +255,18 @@ def fetch_documents(connection, passage_ids, query):
 
 def hybrid_candidates(connection, question, vector, candidates):
     limit = 32
+    # Use the best 32 cosine hits from the lists the index actually searched.
     dense_ids = [row["passage_id"] for row in candidates[:limit]]
+    # Retrieve keyword hits independently so they can add passages outside those lists.
     matches = keyword_matches(connection, question, None, limit, cached=True)
+    # Keep BM25's ranked order and its raw scores for the same passage IDs.
     bm25 = {row["passage_id"]: float(row["bm25_score"]) for row in matches}
     # Give BGE the first 32 passages from the combined vector and keyword rankings.
     shortlist = fusion_scores(dense_ids, bm25)[:limit]
+    # Load model inputs in the order chosen by reciprocal rank fusion.
     documents = fetch_documents(connection, [pid for pid, _ in shortlist], vector_literal(vector))
     for doc, (pid, score) in zip(documents, shortlist, strict=True):
+        # Leave BM25 absent for passages that entered through vector search alone.
         doc.update(bm25_score=bm25.get(pid), fusion_score=score)
     return documents
 
