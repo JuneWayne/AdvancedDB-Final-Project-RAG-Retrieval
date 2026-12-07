@@ -31,6 +31,7 @@ jobs:
           PATROL_API_URL: ${{ vars.PATROL_API_URL }}
         run: |
           python3 - <<'PY'
+          import hashlib
           import json
           import os
           from pathlib import Path
@@ -44,6 +45,13 @@ jobs:
                   raise SystemExit("Set PATROL_API_URL to the public HTTPS origin of the Docker API.")
               config = Path("web/config.js")
               config.write_text("window.PATROL_API_URL = " + json.dumps(address) + ";\n" + config.read_text())
+          # Give changed assets new URLs even when the Pages cache still holds the old files.
+          index = Path("web/index.html")
+          html = index.read_text()
+          for name in ("app.js", "style.css", "config.js"):
+              digest = hashlib.sha256((index.parent / name).read_bytes()).hexdigest()[:16]
+              html = html.replace(f'"{name}"', f'"{name}?v={digest}"')
+          index.write_text(html)
           PY
       - uses: actions/upload-pages-artifact@v4
         with:

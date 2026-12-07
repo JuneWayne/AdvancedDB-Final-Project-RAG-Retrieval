@@ -102,14 +102,14 @@ async function readJson(url, options) {
     return response.json();
 }
 
-async function showTrace(trace, map, query, revision, animate) {
+async function showTrace(trace, map, query, current, frameDelay) {
     // Both scans have finished in PostgreSQL. Reveal their real results side by side.
     const lists = trace.clusters.filter(row => row.probed);
-    const frames = animate ? Math.min(6, Math.max(lists.length, 3)) : 1;
+    const frames = Math.min(6, Math.max(lists.length, 3));
     let previous = 0;
     get("scores").replaceChildren();
     for (let frame = 1; frame <= frames; frame++) {
-        if (revision !== currentRevision) return;
+        if (!current()) return;
         const count = Math.ceil(lists.length * frame / frames);
         const end = Math.ceil(trace.comparisons.length * frame / frames);
         if (map) drawMap(map, query, lists.slice(0, count).map(row => row.cluster_id));
@@ -118,9 +118,9 @@ async function showTrace(trace, map, query, revision, animate) {
         get("cluster-summary").textContent = "Nearest center: " + trace.clusters[0].cluster_id +
             ". Showing " + count + " of " + lists.length + " searched lists.";
         get("cosine-summary").textContent = "Showing " + end + " of " + trace.indexed_count + " passage scores.";
-        if (animate) await delay(340);
+        await delay(frameDelay);
     }
-    if (revision !== currentRevision) return;
+    if (!current()) return;
     get("cluster-summary").textContent = "IVFFlat searched " + lists.length + " of " + trace.clusters.length +
         " lists and compared " + trace.candidates.length + " passages. Nearest center: " + trace.clusters[0].cluster_id + ". The map projects 768 dimensions into two.";
     if (map && map.members.length < trace.indexed_count)
@@ -141,15 +141,15 @@ const progress = get("progress");
 const formula = get("formula").textContent;
 let currentRevision = 0;
 let previewSession = 0;
-let shownRevision = 0;
+let lastInput = "";
 let previewTimer;
 let burstStart = 0;
 let pendingPreview;
 let previewRunning = false;
 let mapPromise;
 
-function loadMap(api) {
-    if (!mapPromise) mapPromise = readJson(api + "/api/index-map").catch(error => {
+function loadMap() {
+    if (!mapPromise) mapPromise = Promise.resolve().then(() => readJson(window.patrolApiBase() + "/api/index-map")).catch(error => {
         mapPromise = undefined;
         throw error;
     });
@@ -164,9 +164,12 @@ function resetSearch(question, editing = false) {
     progress.hidden = !question;
     progress.open = Boolean(question);
     get("response").hidden = true;
-    if (!editing || !question) previewSession++;
+    if (!editing || !question) {
+        previewSession++;
+        lastInput = question;
+    }
     // Keep the last labeled scores readable while the next edit is being processed.
-    if (editing && question && !get("results").hidden) return currentRevision;
+    if (editing && question) return currentRevision;
     get("results").hidden = true;
     get("formula").textContent = formula;
     for (const id of ["step", "map", "scores", "cluster-summary", "cosine-summary", "answer", "documents"])
@@ -176,7 +179,8 @@ function resetSearch(question, editing = false) {
 
 async function runQuery(question, revision, preview) {
     const session = previewSession;
-    const current = () => revision === currentRevision;
+    // Previews run in order. Keep showing each labeled calculation during further edits.
+    const current = () => preview ? session === previewSession : revision === currentRevision;
     let lastStep = performance.now();
     async function step(message) {
         if (!preview) await delay(Math.max(0, 480 - (performance.now() - lastStep)));
@@ -186,7 +190,7 @@ async function runQuery(question, revision, preview) {
     try {
         const api = window.patrolApiBase();
         const [map, submission] = await Promise.all([
-            loadMap(api),
+            loadMap(),
             readJson(api + (preview ? "/api/preview" : "/api/search"), {
                 method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question})
             })
@@ -199,14 +203,6 @@ async function runQuery(question, revision, preview) {
         for (;;) {
             const job = await readJson(api + "/api/search/" + encodeURIComponent(submission.id));
             if (!current()) {
-                // During continuous typing, show a finished prefix with its exact query label.
-                if (preview && job.stage === "ready" && session === previewSession &&
-                    revision > shownRevision && questionInput.value.trim().startsWith(question)) {
-                    renderCalculation(question, job.trace);
-                    await showTrace(job.trace, map, job.query_xy, currentRevision, false);
-                    renderDocuments(job.trace.documents, true);
-                    shownRevision = revision;
-                }
                 // Drain this request before sending the latest edit.
                 if (!preview || job.stage === "ready" || job.stage === "error") return;
                 await delay(180);
@@ -229,12 +225,11 @@ async function runQuery(question, revision, preview) {
             if (job.trace && !displayed) {
                 const trace = job.trace;
                 renderCalculation(question, trace);
-                await showTrace(trace, map, job.query_xy, revision, !preview);
+                await showTrace(trace, map, job.query_xy, current, preview ? 120 : 340);
                 if (!current()) continue;
                 // A quick rerank can finish between polls. Recover the original cosine order for display.
                 const original = [...trace.documents].sort((a,b) => (a.cosine_rank || 0) - (b.cosine_rank || 0));
                 renderDocuments(original);
-                shownRevision = revision;
                 await step("Reranking the five pages with BGE…");
                 displayed = true;
                 if (preview && job.stage === "ready") await delay(180);
@@ -243,7 +238,9 @@ async function runQuery(question, revision, preview) {
             if (!reranked && ["ready", "answering", "done"].includes(job.stage)) {
                 renderDocuments(job.trace.documents, true);
                 reranked = true;
-                await step(preview ? "Live scores and ranks updated." : "Qwen 7B is reading the retrieved passages…");
+                if (!preview) await step("Qwen 7B is reading the retrieved passages…");
+                else if (revision === currentRevision) await step("Live scores and ranks updated.");
+                else get("step").textContent = "Updating scores…";
             }
             if (!current()) continue;
             if (job.stage === "ready") return;
@@ -278,24 +275,40 @@ async function pumpPreview() {
     }
 }
 
-function editQuestion(event) {
+function editQuestion() {
     const question = questionInput.value.trim();
+    if (question === lastInput) return;
+    const firstEdit = !lastInput || !progress.open;
     const revision = resetSearch(question, true);
-    if (!question || event.isComposing) {
+    lastInput = question;
+    if (!question) {
         burstStart = 0;
         return;
     }
-    if (!burstStart) burstStart = performance.now();
     get("step").textContent = "Updating scores…";
+    if (firstEdit) {
+        // Put the preview in view while keeping the caret in the field.
+        if (form.getBoundingClientRect().top > (window.visualViewport?.height || innerHeight) / 3)
+            form.scrollIntoView({block:"start"});
+        loadMap().then(map => {
+            if (progress.open && !get("map").hasChildNodes()) drawMap(map, null);
+        }).catch(() => {}); // runQuery reports connection errors in the panel.
+    }
+    if (!burstStart) burstStart = performance.now();
+    const wait = firstEdit ? 0 : Math.min(180, Math.max(0, 500 - (performance.now() - burstStart)));
     previewTimer = setTimeout(() => {
         burstStart = 0;
         pendingPreview = {question, revision};
         pumpPreview();
-    }, Math.min(300, Math.max(0, 800 - (performance.now() - burstStart))));
+    }, wait);
 }
 
+questionInput.addEventListener("focus", () => {
+    loadMap().catch(() => {}); // runQuery reports failures when the reader enters a question.
+}, {once:true});
 questionInput.addEventListener("input", editQuestion);
 questionInput.addEventListener("compositionend", editQuestion);
+window.addEventListener("pageshow", () => { if (questionInput.value) editQuestion(); });
 form.addEventListener("submit", event => {
     event.preventDefault();
     const question = questionInput.value.trim();
