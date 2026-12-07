@@ -118,7 +118,7 @@ async function showTrace(trace, map, query) {
         await delay(340);
     }
     get("cluster-summary").textContent = "IVFFlat searched " + lists.length + " of " + trace.clusters.length +
-        " lists and compared " + trace.candidates.length + " passages. Nearest center: " + trace.clusters[0].cluster_id + ".";
+        " lists and compared " + trace.candidates.length + " passages. Nearest center: " + trace.clusters[0].cluster_id + ". The map projects 768 dimensions into two.";
     if (map && map.members.length < trace.indexed_count)
         get("cluster-summary").textContent += " The map shows " + map.members.length + " sampled passages.";
     get("cosine-summary").textContent += " Shading marks passages from searched lists.";
@@ -152,7 +152,7 @@ form.addEventListener("submit", async event => {
             })
         ]);
         drawMap(map, null);
-        get("cluster-summary").textContent = "Each dot is an indexed passage. Diamonds mark the stored cluster centers.";
+        get("cluster-summary").textContent = "Each dot is a passage. Diamonds mark the cluster centers. The map projects 768 dimensions into two.";
         let encoded = false, displayed = false;
         for (;;) {
             const job = await readJson(api + "/api/search/" + encodeURIComponent(submission.id));
