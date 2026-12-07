@@ -147,8 +147,10 @@ const answerPauseMs = 750;
 
 function loadMap() {
     if (!mapPromise) mapPromise = Promise.resolve().then(() => readJson(window.patrolApiBase() + "/api/index-map")).then(map => {
-        if (map.coverage) get("coverage").textContent = "This dataset contains " + map.coverage.pages.toLocaleString("en-US") +
-            " page transcriptions from the patrol reports of " + map.coverage.boats.toLocaleString("en-US") + " U.S. Navy submarines.";
+        if (map.coverage) {
+            get("coverage-pages").textContent = map.coverage.pages.toLocaleString("en-US");
+            get("coverage-boats").textContent = map.coverage.boats.toLocaleString("en-US");
+        }
         return map;
     }).catch(error => {
         mapPromise = undefined;
