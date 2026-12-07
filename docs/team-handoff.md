@@ -22,17 +22,41 @@ Codex assisted with the implementation, tests and documentation. Each teammate s
 
 ## How to run the comparisons
 
-Once the full archive is ready, put the human-written questions in a local JSONL file. Each record needs a unique question ID. Use different `question_set` values for the team and partner records. If a page has more than one OCR copy, include its `source_occurrence` so the quote identifies one page. The commands below read the file from your computer and print separate results for each question set.
+Run these on the computer that holds the full archive. Put the human-written questions in one JSONL file. Each record needs a unique question ID. Use `"question_set": "team"` for our questions and `"question_set": "partner"` for the partner team's, so the results come out side by side. If a page has more than one OCR copy, include its `source_occurrence` so the quote identifies one page. The API image carries the source code, so rebuild it after you check out this branch.
 
 ```bash
-docker compose exec -T api python src/evaluate.py /dev/stdin --collection archive --method exact < questions.jsonl
-docker compose exec -T api python src/evaluate.py /dev/stdin --collection archive --method ivfflat --probes 2 < questions.jsonl
+docker compose up -d --build --wait
+mkdir -p results
 ```
 
-For timing, use the same eight questions at both probe settings. The script runs a warm-up followed by two timed rounds, measures four retrieval methods and compares IVFFlat’s ten results with exact search. These timings exclude embedding, BGE and Qwen. To see the index creation time after a fresh full build, read the archive builder log.
+First check the labels. This step loads no model and saves nothing. It lists every quote that does not match exactly one page. A quote must match the OCR character for character, including line breaks.
 
 ```bash
-docker compose exec api python src/benchmark_search.py --probes 2
-docker compose exec api python src/benchmark_search.py --probes 8
-docker compose logs archive-index
+docker compose exec -T api python src/evaluate.py /dev/stdin --collection archive --check-labels < questions.jsonl
 ```
+
+Then run the five configurations on the same questions. `exact` is the brute-force baseline. `hybrid_rerank` ranks passages as the archive demo does. IVFFlat, hybrid and hybrid_rerank run once for each probe count. Progress goes to the terminal and the results go to the JSON file. With a GPU this takes a few minutes. On a CPU, BGE makes it much slower.
+
+```bash
+docker compose exec -T api python src/evaluate.py /dev/stdin --collection archive \
+  --probes 1 2 4 8 16 32 --note "$(git rev-parse --short HEAD)" < questions.jsonl > results/evaluation.json
+```
+
+For speed, the benchmark runs the eight timing questions at the same probe counts. It runs one warm-up round and two timed rounds and compares IVFFlat's ten results with exact search. These timings exclude embedding, BGE and Qwen. `--time-build` also builds a second IVFFlat index with the archive's settings, times it and rolls it back. It needs about 1.3 GB of free disk space while it runs, and the live index stays unchanged.
+
+```bash
+docker compose exec -T api python src/benchmark_search.py --probes 1 2 4 8 16 32 --time-build > results/benchmark.json
+```
+
+On any computer with uv, turn the two JSON files into tables and charts for the report. `configurations.png` compares document Recall@5 across the five configurations for each question set. `tradeoff.png` plots index recall against queries per second. `probe_recall.png` shows whether the evidence pages survive fewer probes.
+
+```bash
+uv run --no-project --with matplotlib python src/report_eval.py \
+  --evaluation results/evaluation.json --benchmark results/benchmark.json --output results
+```
+
+| Output | Contents |
+| --- | --- |
+| `evaluation_summary.csv` | Document Recall@1/5/10, MRR@10, passage Recall@5 and MRR@5, index recall@10 and median ranking time for each question set, configuration and probe count |
+| `evaluation_results.csv` | One row per question and configuration with its labeled pages and first five pages, for the failure analysis |
+| `benchmark.csv` | Median time, queries per second and index recall@10 for each method and probe count |

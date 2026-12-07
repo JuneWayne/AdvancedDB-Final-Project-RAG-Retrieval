@@ -8,8 +8,9 @@ RELATIONSHIPS
   database --> passages and PostgreSQL
   retrieval --> PassageEncoder, PostgreSQL and the optional BGE reranker
   answer --> Qwen 7B
-  benchmark_search --> database, PassageEncoder and retrieval
-  evaluate --> database, PassageEncoder and retrieval
+  benchmark_search --> database, eval_metrics, evaluate, PassageEncoder and retrieval
+  evaluate --> database, eval_metrics, PassageEncoder and retrieval
+  report_eval --> evaluate and benchmark_search JSON output
   verify_patrol_dates --> report_search (command line)
   SearchTraceTest --> search_trace, retrieval and database
   start_public --> Docker Compose and GitHub Pages
@@ -139,9 +140,43 @@ module src/answer.py {
 }
 
 module src/evaluate.py {
+  CANDIDATES
+  CONFIGURATIONS
+  USES_PROBES
+  METRICS
+
+  resolve_evidence(connection, question)
   save_question(connection, question)
-  evidence_scores(spans, passages)
-  evaluate(connection, questions, method, probes)
+  check_labels(connection, questions, resolve)
+  keyword_statistics_ready(connection)
+  fetch_passages(connection, passage_ids)
+  rank(connection, configuration, question, vector, probes, reranker, cached_keywords)
+  page_label(key)
+  evaluate(connection, encoder, questions, configurations, probe_counts, reranker)
+  run_metadata(connection, args, label_bytes, cached_keywords)
+}
+
+module src/eval_metrics.py {
+  PAGE_FIELDS
+  DOCUMENT_KS
+  SPAN_K
+  NEIGHBOR_K
+
+  page_key(row)
+  ranked_pages(passages)
+  document_scores(relevant_pages, passages, ks)
+  span_scores(spans, passages, k)
+  neighbor_recall(approximate, reference, k)
+  summarize(rows, metrics)
+}
+
+module src/report_eval.py {
+  write_csv(path, rows)
+  benchmark_rows(benchmark)
+  question_sets(summary)
+  plot_tradeoff(benchmark, path)
+  plot_configurations(summary, path, probes, metric)
+  plot_probe_recall(summary, path, metric)
 }
 
 module src/verify_patrol_dates.py {
@@ -199,6 +234,9 @@ module src/archive.py {
 }
 
 module src/benchmark_search.py {
-  lookup(connection, method, question, vector, probes)
-  benchmark(probes)
+  DEFAULT_PROBES
+
+  lookup(connection, method, question, vector, probes, cached_keywords)
+  time_index_build(connection, lists)
+  benchmark(connection, questions, vectors, probes, cached_keywords)
 }
