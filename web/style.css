@@ -24,6 +24,8 @@ button:disabled { opacity: .65; cursor: wait; }
 section { border-top: 1px solid #aaa; padding: 1.3rem 0 1.6rem; }
 h2 { margin: 0 0 .7rem; font-size: 1.45rem; }
 p { margin: .5rem 0 1rem; }
+.context { max-width: 76ch; line-height: 1.5; }
+.context a { color: inherit; text-underline-offset: .15em; }
 #steps, #documents { margin: 0; padding-left: 1.65rem; }
 #steps li { padding-block: .16rem; }
 #clusters { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .7rem; }
