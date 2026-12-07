@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="config.js" defer></script>
   <script src="app.js" defer></script>
+  <script src="sea.js" defer></script>
 </head>
 <body>
   <main>
@@ -15,11 +16,15 @@
       <img class="archive-photo" src="assets/submarine.jpg" alt="USS S-11 at sea">
     </header>
     <div class="context">
-      <p>This is a dataset of <span id="coverage-pages">52,886</span> page transcriptions from typed and handwritten patrol reports by <span id="coverage-boats">251</span> United States Navy submarines during their missions from 1941 to 1945. The reports include field observations and accounts of battles. The submarines that were present in those reports include:</p>
+      <p>This is a dataset of <span id="coverage-pages">52,886</span> page transcriptions from typed and handwritten patrol reports by <span id="coverage-boats">251</span> United States Navy submarines during their missions from 1941 to 1945. The reports include field observations and accounts of battles. Seven of the 251 submarines in these reports are listed below.</p>
       <ol>
         <li>USS Tambor</li>
         <li>USS Cavalla</li>
         <li>USS Finback</li>
+        <li>USS Narwhal</li>
+        <li>USS Darter</li>
+        <li>USS Dace</li>
+        <li>USS Torsk ...</li>
       </ol>
       <p>These are digitally scanned copies of microfilm from the U.S. National Archives hosted on maritime.org. The dataset publisher processed those reports via OCR (optical character recognition). According to its provenance descriptions on Hugging Face, the publisher used the open-source DeepSeek-OCR model for 26,116 transcriptions and Gemini 2.5 Flash, Gemini 2.0 Flash Experimental and GPT-4o mini for the rest.</p>
       <p>It has been demonstrated that the OCR results include gibberish, misread names and dates as well as text in foreign languages. Though the OCR wasn’t perfect, it managed to record enough useful and interesting reports for us to do document Q&A.</p>
@@ -30,7 +35,7 @@
       <input id="question" type="search" aria-label="Ask a question about the patrol reports" placeholder="When did S-11’s fifth patrol begin and end?" maxlength="1000" required>
       <button type="submit">Search</button>
     </form>
-    <div class="sea" aria-hidden="true"><i></i><i></i></div>
+    <canvas class="sea" aria-hidden="true"></canvas>
     <details id="progress" hidden>
       <summary>Search process</summary>
       <p id="step" role="status"></p>

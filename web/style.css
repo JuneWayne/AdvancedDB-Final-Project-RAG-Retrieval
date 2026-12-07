@@ -16,12 +16,7 @@ input { min-width: 0; flex: 1; background: white; color: inherit; }
 button { background: #343434; color: white; cursor: pointer; padding-inline: 1.6rem; }
 button:disabled { background: #636363; cursor: wait; }
 :focus-visible { outline: 3px solid #696969; outline-offset: -3px; }
-.sea { overflow: hidden; position: relative; height: 2.4rem; pointer-events: none; }
-.sea i { position: absolute; top: .9rem; width: 3rem; height: .45rem; border-radius: 20% 65% 70% 75%; background: #969696; animation: drift 32s linear infinite; }
-.sea i::before { content: ""; position: absolute; bottom: 94%; left: 42%; width: .6rem; height: .32rem; border-radius: .15rem .15rem 0 0; background: inherit; }
-.sea i::after { content: ""; position: absolute; left: 0; bottom: 0; width: .28rem; height: .8rem; background: inherit; clip-path: polygon(0 0,100% 90%,0 100%); }
-.sea i:nth-child(2) { top: 1.4rem; animation: drift 43s linear infinite reverse; animation-delay: -16s; }
-@keyframes drift { from { left: -3.5rem; } to { left: 100%; } }
+.sea { display: block; width: 100%; height: clamp(10rem, 20vw, 14rem); margin-block: .75rem; pointer-events: none; }
 #progress { background: white; border: 1px solid #ababab; border-radius: .35rem; padding: .8rem 1rem; }
 summary { cursor: pointer; width: fit-content; }
 #progress > summary { font-weight: bold; }
@@ -66,8 +61,6 @@ tr.scanned { background: #f0f0f0; }
   .archive-photo { height: 7.5rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sea i, #map .probe { animation: none; }
-  .sea i { left: 14%; }
-  .sea i:nth-child(2) { left: 80%; }
+  #map .probe { animation: none; }
   #map .member { transition: none; }
 }
