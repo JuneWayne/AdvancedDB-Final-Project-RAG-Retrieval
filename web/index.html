@@ -11,52 +11,50 @@
 <body>
   <main>
     <header>
-      <img class="archive-photo" src="assets/submarine.jpg" alt="USS S-11 at sea">
       <h1>WW2 submarine<br>patrol OCRed reports</h1>
+      <img class="archive-photo" src="assets/submarine.jpg" alt="USS S-11 at sea">
     </header>
     <div class="context">
-      <p>You can search eight pages from two U.S. submarines, USS S-11 and USS S-13.
-        Both patrolled the approaches to the Panama Canal in 1942. S-11’s crew logged sightings of U.S. bombers
-        and S-13’s crew recorded practice dives and engine trouble.</p>
-      <p>The full archive covers 52,886 pages from 251 U.S. submarines. Crews reported rescues as well as combat.
-        At the Battle of Leyte Gulf in October 1944, USS Darter and USS Dace sank two Japanese cruisers off Palawan.
-        <a href="https://huggingface.co/datasets/wfzimmerman/us-submarine-war-patrol-reports">Full archive</a> ·
-        <a href="https://drive.google.com/file/d/1klIYWR3boxJog2Ksnmgd9FgvM59S_tDI/view#page=227">Darter’s report, p. 227</a></p>
+      <p>In July 1942, USS S-11 sailed through the Panama Canal and out into the Pacific. For twelve days the crew watched for ships. They saw U.S. Army bombers overhead and recorded no enemy ships. On an earlier patrol, engine trouble forced USS S-13 to keep going on one engine.</p>
+      <p>You can search eight pages from those two boats here. The full archive holds 52,886 pages from 251 U.S. submarines. Some crews wrote about rescues. Others described battles like the one off Palawan where Darter and Dace sank two Japanese cruisers in October 1944.</p>
+      <p class="sources"><a href="https://huggingface.co/datasets/wfzimmerman/us-submarine-war-patrol-reports">Hugging Face dataset</a><a href="https://drive.google.com/file/d/16JgirZmWTXtIT_76cv52HFcIao87q9IT/view#page=24">Original S-11 report, page 24</a></p>
     </div>
     <form id="search">
       <input id="question" type="search" aria-label="Ask a question about the patrol reports" placeholder="When did S-11’s fifth patrol begin and end?" maxlength="1000" required>
       <button type="submit">Search</button>
     </form>
     <div class="sea" aria-hidden="true"><i></i><i></i></div>
-
-    <section id="progress" hidden>
-      <h2>Search process</h2>
-      <ol id="steps" aria-live="polite"></ol>
-    </section>
-
+    <details id="progress" hidden>
+      <summary>Search process</summary>
+      <p id="step" role="status"></p>
+      <div id="analysis">
+        <section>
+          <h2>IVFFlat clusters</h2>
+          <svg id="map" viewBox="0 0 420 260" role="img" aria-label="Passages and cluster centers projected into two dimensions"></svg>
+          <div class="legend"><span>● Passage</span><span>◇ Center</span><span>✚ Query</span></div>
+          <p id="cluster-summary"></p>
+        </section>
+        <section>
+          <h2>Cosine similarity</h2>
+          <p id="formula">Cosine = dot product ÷ (query norm × passage norm)</p>
+          <div class="score-table" tabindex="0" aria-label="Cosine similarities">
+            <table>
+              <thead><tr><th>Passage</th><th>List</th><th>Dot</th><th>Query norm</th><th>Passage norm</th><th>Cosine</th></tr></thead>
+              <tbody id="scores"></tbody>
+            </table>
+          </div>
+          <p id="cosine-summary"></p>
+        </section>
+      </div>
+    </details>
     <div id="results" hidden>
-      <section>
-        <h2>IVFFlat clusters</h2>
-        <p id="cluster-summary"></p>
-        <div id="clusters"></div>
-      </section>
-      <section>
-        <h2>Cosine similarity</h2>
-        <p id="cosine-summary"></p>
-        <div class="score-table" tabindex="0" aria-label="Cosine similarities">
-          <table>
-            <thead><tr><th>Passage</th><th>Cluster</th><th>Dot product</th><th>Query norm</th><th>Passage norm</th><th>Cosine</th></tr></thead>
-            <tbody id="scores"></tbody>
-          </table>
-        </div>
+      <section id="response" hidden>
+        <h2>Qwen 7B response</h2>
+        <div id="answer" aria-live="polite"></div>
       </section>
       <section>
         <h2>Top 5 documents</h2>
         <ol id="documents"></ol>
-      </section>
-      <section>
-        <h2>Qwen 7B response</h2>
-        <div id="answer" aria-live="polite"></div>
       </section>
     </div>
   </main>

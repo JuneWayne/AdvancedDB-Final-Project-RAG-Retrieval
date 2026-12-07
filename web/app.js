@@ -1,6 +1,7 @@
-const get = (id) => document.getElementById(id);
+const get = id => document.getElementById(id);
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+const number = value => value.toFixed(4);
 const form = get("search");
-const number = (value) => value.toFixed(4);
 
 function element(tag, text, className) {
     const node = document.createElement(tag);
@@ -9,42 +10,80 @@ function element(tag, text, className) {
     return node;
 }
 
-function renderTrace(trace) {
+function svgNode(name, attrs, label) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    if (label) {
+        const title = document.createElementNS(node.namespaceURI, "title");
+        title.textContent = label;
+        node.append(title);
+    }
+    return node;
+}
+
+function passageName(row) {
+    return row.pdf_filename + " · p. " + row.page_number + " · passage " + (row.position_on_page + 1);
+}
+
+function drawMap(map, query, searched = []) {
+    const svg = get("map");
+    const points = [...map.centers, ...map.members].map(row => row.xy);
+    if (query) points.push(query);
+    const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+    const xmin = Math.min(...xs), xmax = Math.max(...xs);
+    const ymin = Math.min(...ys), ymax = Math.max(...ys);
+    const scale = Math.min(348 / (xmax - xmin || 1), 204 / (ymax - ymin || 1));
+    const x = p => 210 + (p[0] - (xmin + xmax) / 2) * scale;
+    const y = p => 130 - (p[1] - (ymin + ymax) / 2) * scale;
+    const centers = new Map(map.centers.map(row => [row.cluster_id, row.xy]));
+    const selected = new Set(searched);
+    const nodes = [];
+    const line = (a, b, cls) => svgNode("line", {x1:x(a), y1:y(a), x2:x(b), y2:y(b), class:cls});
+    for (const row of map.members) {
+        if (selected.has(row.cluster_id)) nodes.push(line(centers.get(row.cluster_id), row.xy, "link"));
+    }
+    if (query) {
+        for (const id of searched) nodes.push(line(query, centers.get(id), "probe"));
+    }
+    for (const row of map.members) {
+        const cls = selected.has(row.cluster_id) ? "member scanned" : "member";
+        nodes.push(svgNode("circle", {cx:x(row.xy), cy:y(row.xy), r:4, class:cls}, passageName(row)));
+    }
+    for (const row of map.centers) {
+        const cx = x(row.xy), cy = y(row.xy), id = row.cluster_id;
+        nodes.push(svgNode("path", {
+            d:`M${cx} ${cy-6}l6 6 -6 6 -6 -6z`, class:selected.has(id) ? "centroid active" : "centroid"
+        }, "Cluster " + id));
+        const label = svgNode("text", {x:cx+8, y:cy-6});
+        label.textContent = id;
+        nodes.push(label);
+    }
+    if (query) {
+        const cx = x(query), cy = y(query);
+        nodes.push(svgNode("path", {d:`M${cx-6} ${cy}h12 M${cx} ${cy-6}v12`, class:"query"}, "Query"));
+    }
+    svg.replaceChildren(...nodes);
+}
+
+function renderScores(rows, trace) {
+    const body = get("scores");
+    for (const row of rows) {
+        const tr = element("tr", undefined, row.probed ? "scanned" : "");
+        const values = [
+            row.pdf_filename.replace(/^SS-\d+_/, "").replace(/\.pdf$/, "") + " · p. " + row.page_number + " ¶" + (row.position_on_page + 1),
+            row.cluster_id, number(row.dot_product), number(trace.query_norm), number(row.vector_norm), number(row.cosine_similarity)
+        ];
+        values.forEach(value => tr.append(element("td", value)));
+        body.append(tr);
+    }
+}
+
+function renderDocuments(documents) {
     get("results").hidden = false;
-    get("cluster-summary").textContent =
-        `The query is nearest to cluster ${trace.clusters[0].cluster_id}. IVFFlat searched ${trace.probes} of ${trace.clusters.length} lists and compared ${trace.candidates.length} of ${trace.indexed_count} passages.`;
-    const scanned = new Set(trace.candidates.map(row => row.passage_id));
-    get("clusters").replaceChildren(...trace.clusters.map(cluster => {
-        const box = element("div", undefined, cluster.probed ? "cluster selected" : "cluster");
-        box.append(element("strong", `Cluster ${cluster.cluster_id}`));
-        const state = cluster.nearest ? "Nearest to query" : cluster.probed ? "Searched" : "Skipped";
-        box.append(element("small", `${state} · ${number(cluster.cosine_similarity)} cosine`));
-        box.append(element("small", `${cluster.passage_count} passages`));
-        const members = element("div", undefined, "members");
-        const names = trace.candidates.filter(row => row.cluster_id === cluster.cluster_id);
-        // The count remains exact when a large list has more dots than fit on screen.
-        for (let index = 0; index < Math.min(cluster.passage_count, 64); index++) {
-            const dot = element("span", undefined, "dot");
-            if (names[index]) dot.title = passageName(names[index]);
-            members.append(dot);
-        }
-        members.setAttribute("aria-hidden", "true");
-        box.append(members);
-        return box;
-    }));
-    const rows = trace.comparisons;
-    get("cosine-summary").textContent =
-        `Cosine = dot product ÷ (query norm × passage norm). Showing ${rows.length} of ${trace.indexed_count} indexed vectors. Shaded rows belong to searched lists.`;
-    get("scores").replaceChildren(...rows.map(row => {
-        const tr = element("tr", undefined, scanned.has(row.passage_id) ? "scanned" : "");
-        [passageName(row), row.cluster_id, number(row.dot_product), number(trace.query_norm),
-            number(row.vector_norm), number(row.cosine_similarity)].forEach(value => tr.append(element("td", value)));
-        return tr;
-    }));
-    get("documents").replaceChildren(...trace.documents.map(row => {
+    get("documents").replaceChildren(...documents.map(row => {
         const item = element("li");
-        item.append(element("strong", `${row.boat_name} · ${row.pdf_filename} · p. ${row.page_number}`),
-            element("span", `${number(row.cosine_similarity)} cosine`, "doc-score"));
+        item.append(element("strong", row.boat_name + " · " + row.pdf_filename + " · p. " + row.page_number),
+            element("span", number(row.cosine_similarity) + " cosine", "doc-score"));
         const details = element("details");
         details.append(element("summary", "Full text"), element("div", row.original_ocr_text, "ocr"));
         item.append(details);
@@ -52,69 +91,102 @@ function renderTrace(trace) {
     }));
 }
 
-function passageName(row) {
-    return `${row.pdf_filename} · p. ${row.page_number} · passage ${row.position_on_page + 1}`;
-}
-
-function renderSteps(job) {
-    const steps = ["Question submitted."];
-    if (job.stage !== "queued") steps.push("Encoding the question with EmbeddingGemma 2.");
-    if (["searching", "answering", "done"].includes(job.stage) || job.trace)
-        steps.push("Comparing the query with IVFFlat centers and scoring indexed passages.");
-    if (job.trace) steps.push(`Ranked ${job.trace.documents.length} distinct pages by their best matching passage.`);
-    if (job.stage === "answering") steps.push("Qwen 7B is reading the retrieved passages.");
-    if (job.stage === "done") steps.push(job.citations.length ? "Checked the quoted text against its source page." : "Qwen finished without a verified quotation.");
-    if (job.error) steps.push(job.error);
-    get("steps").replaceChildren(...steps.map(step => element("li", step)));
-}
-
 async function readJson(url, options) {
     const response = await fetch(url, options);
     if (!response.ok) {
         const failure = await response.json().catch(() => ({}));
-        throw new Error(failure.error || `Search server returned HTTP ${response.status}.`);
+        throw new Error(failure.error || "Search server returned HTTP " + response.status);
     }
     return response.json();
+}
+
+async function showTrace(trace, map, query) {
+    // Both scans have finished in PostgreSQL. Reveal their real results side by side.
+    const lists = trace.clusters.filter(row => row.probed);
+    const frames = Math.min(6, Math.max(lists.length, 3));
+    let previous = 0;
+    get("scores").replaceChildren();
+    for (let frame = 1; frame <= frames; frame++) {
+        const count = Math.ceil(lists.length * frame / frames);
+        const end = Math.ceil(trace.comparisons.length * frame / frames);
+        if (map) drawMap(map, query, lists.slice(0, count).map(row => row.cluster_id));
+        renderScores(trace.comparisons.slice(previous, end), trace);
+        previous = end;
+        get("cluster-summary").textContent = "Nearest center: " + trace.clusters[0].cluster_id +
+            ". Showing " + count + " of " + lists.length + " searched lists.";
+        get("cosine-summary").textContent = "Showing " + end + " of " + trace.indexed_count + " passage scores.";
+        await delay(340);
+    }
+    get("cluster-summary").textContent = "IVFFlat searched " + lists.length + " of " + trace.clusters.length +
+        " lists and compared " + trace.candidates.length + " passages. Nearest center: " + trace.clusters[0].cluster_id + ".";
+    if (map && map.members.length < trace.indexed_count)
+        get("cluster-summary").textContent += " The map shows " + map.members.length + " sampled passages.";
+    get("cosine-summary").textContent += " Shading marks passages from searched lists.";
 }
 
 form.addEventListener("submit", async event => {
     event.preventDefault();
     const question = get("question").value.trim();
     if (!question) return;
-    const button = form.querySelector("button");
+    const progress = get("progress"), button = form.querySelector("button");
     button.disabled = true;
+    progress.hidden = false;
+    progress.open = true;
     get("results").hidden = true;
-    get("progress").hidden = false;
-    renderSteps({stage: "queued"});
-    let displayed = false;
+    get("response").hidden = true;
+    for (const id of ["map", "scores", "cluster-summary", "cosine-summary", "answer", "documents"]) get(id).replaceChildren();
+    let lastStep = 0;
+    async function step(message) {
+        await delay(Math.max(0, 480 - (performance.now() - lastStep)));
+        get("step").textContent = message;
+        lastStep = performance.now();
+    }
+    get("step").textContent = "Sending your question…";
+    lastStep = performance.now();
     try {
         const api = window.patrolApiBase();
-        const {id} = await readJson(api + "/api/search", {
-            method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question})
-        });
+        const [map, submission] = await Promise.all([
+            readJson(api + "/api/index-map"),
+            readJson(api + "/api/search", {
+                method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question})
+            })
+        ]);
+        drawMap(map, null);
+        get("cluster-summary").textContent = "Each dot is an indexed passage. Diamonds mark the stored cluster centers.";
+        let encoded = false, displayed = false;
         for (;;) {
-            const job = await readJson(api + "/api/search/" + encodeURIComponent(id));
-            renderSteps(job);
+            const job = await readJson(api + "/api/search/" + encodeURIComponent(submission.id));
+            if (job.stage === "queued") {
+                if (get("step").textContent !== "Waiting for the search engine…") await step("Waiting for the search engine…");
+            } else if (!encoded && job.stage !== "error") {
+                await step("Encoding the question with EmbeddingGemma 2…");
+                encoded = true;
+            }
+            if (job.query_xy && !displayed && get("map").querySelector(".query") === null) {
+                await step("Searching IVFFlat lists and scoring cosine similarity in parallel…");
+                drawMap(map, job.query_xy);
+            }
             if (job.trace && !displayed) {
-                renderTrace(job.trace);
-                get("answer").textContent = "Qwen 7B is reading the retrieved passages.";
+                await showTrace(job.trace, map, job.query_xy);
+                await step("Ranking the five pages by their closest passage…");
+                renderDocuments(job.trace.documents);
+                await step("Qwen 7B is reading the retrieved passages…");
                 displayed = true;
             }
+            if (job.stage === "error") throw new Error(job.error);
             if (job.stage === "done") {
-                const citations = job.citations.map(c => `[${c.number}] ${c.pdf}, page ${c.page}`);
+                const citations = job.citations.map(c => "[" + c.number + "] " + c.pdf + ", page " + c.page);
                 get("answer").textContent = [job.answer, ...citations].join("\n");
+                get("response").hidden = false;
+                get("step").textContent = "Search complete.";
+                progress.open = false;
                 break;
             }
-            if (job.stage === "error") {
-                if (displayed) get("answer").textContent = job.error;
-                break;
-            }
-            await new Promise(resolve => setTimeout(resolve, 900));
+            await delay(360);
         }
     } catch (error) {
-        const message = error instanceof TypeError ? "Cannot reach the search server. Check that the Docker API and HTTPS tunnel are running." : error.message;
-        get("steps").append(element("li", message));
-        if (displayed) get("answer").textContent = message;
+        progress.open = true;
+        get("step").textContent = error instanceof TypeError ? "Cannot reach the Docker search server." : error.message;
     } finally {
         button.disabled = false;
     }
