@@ -59,10 +59,17 @@
           <div class="legend"><span>● Passage</span><span>◇ Center</span><span>✚ Query</span></div>
         </section>
         <section>
-          <h2>Cosine similarity</h2>
-          <div class="score-table" tabindex="0" aria-label="Cosine similarities">
-            <table>
-              <thead><tr><th scope="col">Passage</th><th scope="col">Cosine similarity</th></tr></thead>
+          <h2>Passage ranking</h2>
+          <p id="ranking-stage" role="status"></p>
+          <div class="score-table" tabindex="0" aria-label="Ranked candidate passages">
+            <table aria-label="Passage ranking scores">
+              <thead><tr>
+                <th scope="col">Rank</th><th scope="col">Passage</th>
+                <th scope="col" data-metric="cosine_similarity">Cosine</th>
+                <th scope="col" data-metric="bm25_score" title="Keyword score when the passage made the BM25 shortlist">BM25</th>
+                <th scope="col" data-metric="fusion_score" title="Reciprocal rank fusion">Fusion</th>
+                <th scope="col" data-metric="rerank_score">BGE</th>
+              </tr></thead>
               <tbody id="scores"></tbody>
             </table>
           </div>

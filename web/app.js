@@ -76,13 +76,55 @@ function drawMap(map, query, searched = [], nearest = []) {
     svg.replaceChildren(...nodes);
 }
 
-function renderScores(rows) {
+function renderRanking(passages, metric) {
     const body = get("scores");
-    for (const row of rows) {
-        const tr = element("tr", undefined, row.probed ? "scanned" : "");
-        tr.append(element("td", passageName(row)), element("td", number(row.cosine_similarity)));
-        body.append(tr);
+    const nodes = new Map([...body.rows].map(tr => [tr.dataset.id, tr]));
+    const previous = new Map([...nodes].map(([id, tr]) => [id, tr.getBoundingClientRect().top]));
+    const ordered = [...passages].sort((a, b) => {
+        const left = a[metric] ?? -Infinity, right = b[metric] ?? -Infinity;
+        return left === right ? 0 : right - left;
+    });
+    const cosineStage = metric === "cosine_similarity";
+    const rows = ordered.map((passage, index) => {
+        let tr = nodes.get(passage.passage_id);
+        if (!tr) {
+            tr = element("tr");
+            tr.dataset.id = passage.passage_id;
+            for (let i = 0; i < 6; i++) tr.insertCell();
+            const copy = passage.source_occurrence > 1 ? ", OCR copy " + passage.source_occurrence : "";
+            tr.cells[1].append(element("span", passage.excerpt, "excerpt"),
+                element("span", passageName(passage) + copy, "source"));
+        }
+        tr.cells[0].textContent = index + 1;
+        const scores = [passage.cosine_similarity, cosineStage ? null : passage.bm25_score,
+            cosineStage || metric === "bm25_score" ? null : passage.fusion_score, metric === "rerank_score" ? passage.rerank_score : null];
+        scores.forEach((score, i) => {
+            const cell = tr.cells[i + 2];
+            cell.textContent = score == null ? "—" : number(score);
+            cell.classList.toggle("pending", score == null);
+        });
+        return tr;
+    });
+    // Measure before and after moving the same rows. A new score may arrive mid-animation.
+    for (const tr of rows) for (const animation of tr.getAnimations()) animation.cancel();
+    body.replaceChildren(...rows);
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const offsets = rows.map(tr => previous.has(tr.dataset.id) ?
+            previous.get(tr.dataset.id) - tr.getBoundingClientRect().top : 0);
+        rows.forEach((tr, i) => {
+            if (Math.abs(offsets[i]) > 1) tr.animate([
+                {transform: "translateY(" + offsets[i] + "px)", backgroundColor: "#e3e3e3"},
+                {transform: "translateY(0)", backgroundColor: "white"}
+            ], {duration: 420, easing: "cubic-bezier(.2,.75,.25,1)"});
+        });
     }
+    for (const th of body.closest("table").querySelectorAll("[data-metric]")) {
+        th.setAttribute("aria-sort", th.dataset.metric === metric ? "descending" : "none");
+    }
+    const count = passages.filter(p => p.rerank_score != null).length;
+    const label = {cosine_similarity:"Cosine similarity", bm25_score:"BM25", fusion_score:"Reciprocal rank fusion", rerank_score:"BGE"}[metric];
+    get("ranking-stage").textContent = label + " · " + (metric === "rerank_score" ?
+        count + " of " + passages.length + " passages scored" : passages.length + " passages");
 }
 
 function renderDocuments(documents, reranked = false) {
@@ -115,15 +157,10 @@ async function showTrace(trace, map, query, current, frameDelay) {
     // Both scans have finished in PostgreSQL. Reveal their real results side by side.
     const lists = trace.clusters.filter(row => row.probed);
     const frames = Math.min(6, Math.max(lists.length, 3));
-    let previous = 0;
-    get("scores").replaceChildren();
     for (let frame = 1; frame <= frames; frame++) {
         if (!current()) return;
         const count = Math.ceil(lists.length * frame / frames);
-        const end = Math.ceil(trace.comparisons.length * frame / frames);
         if (map) drawMap(map, query, lists.slice(0, count).map(row => row.cluster_id), trace.clusters);
-        renderScores(trace.comparisons.slice(previous, end));
-        previous = end;
         await delay(frameDelay);
     }
 }
@@ -132,7 +169,6 @@ const questionInput = get("question");
 const button = form.querySelector("button");
 const progress = get("progress");
 let currentRevision = 0;
-let previewSession = 0;
 let lastInput = "";
 let previewTimer;
 let burstStart = 0;
@@ -181,13 +217,12 @@ async function answerWhenReady() {
     try {
         await activeAnswer.started;
         await rendered;
-        if (revision !== currentRevision) return;
         while (revision === currentRevision) {
             const job = await readJson(api + "/api/search/" + encodeURIComponent(id));
             if (revision !== currentRevision) return;
             if (job.stage === "error") throw new Error(job.error);
-            if (job.stage === "waiting") get("step").textContent = "Waiting for Qwen2.5-7B-Instruct. Your ranked pages are below.";
-            if (job.stage === "answering") get("step").textContent = "Qwen2.5-7B-Instruct is reading the retrieved pages…";
+            if (job.stage === "waiting") get("step").textContent = "Your pages are ready. Your answer is waiting for Qwen2.5-7B-Instruct.";
+            if (job.stage === "answering") get("step").textContent = "Qwen2.5-7B-Instruct is reading the passages to answer your question.";
             if (job.stage === "done") {
                 const citations = job.citations.map(c => "[" + c.number + "] " + c.pdf + ", page " + c.page +
                     (c.source_occurrence > 1 ? ", OCR copy " + c.source_occurrence : ""));
@@ -195,21 +230,18 @@ async function answerWhenReady() {
                 get("response").hidden = false;
                 get("step").textContent = "Search complete.";
                 progress.open = false;
-                activeAnswer = undefined;
-                readyPreview = undefined;
-                wantsAnswer = false;
-                button.disabled = false;
                 return;
             }
             await delay(350);
         }
     } catch (error) {
+        if (revision === currentRevision) get("step").textContent = error.message;
+    } finally {
         if (revision === currentRevision) {
             activeAnswer = undefined;
             readyPreview = undefined;
             wantsAnswer = false;
             button.disabled = false;
-            get("step").textContent = error.message;
         }
     }
 }
@@ -229,17 +261,17 @@ function resetSearch(question) {
     progress.hidden = !question;
     progress.open = Boolean(question);
     get("response").hidden = true;
-    if (question) return currentRevision;
-    previewSession++;
+    get("scores").replaceChildren();
+    get("ranking-stage").textContent = "";
     get("results").hidden = true;
-    for (const id of ["step", "map", "scores", "answer", "documents"])
+    if (question) return currentRevision;
+    for (const id of ["step", "map", "answer", "documents"])
         get(id).replaceChildren();
     return currentRevision;
 }
 
 async function runQuery(question, revision) {
-    const session = previewSession;
-    const current = () => session === previewSession;
+    const current = () => revision === currentRevision;
     let finishRendering;
     const rendered = new Promise(resolve => { finishRendering = resolve; });
     try {
@@ -253,40 +285,64 @@ async function runQuery(question, revision) {
         if (current() && get("results").hidden) {
             drawMap(map, null);
         }
-        let displayed = false;
+        let mapAnimation;
+        let lastScoredCount = -1;
         for (;;) {
             const job = await readJson(api + "/api/search/" + encodeURIComponent(submission.id));
-            if (!current()) return;
+            if (!current()) {
+                // Finish polling the old preview before sending the latest edit to the single worker.
+                if (!["queued", "encoding", "searching", "reranking"].includes(job.stage)) return;
+                await delay(180);
+                continue;
+            }
             if (job.stage === "error") throw new Error(job.error);
             if (job.stage === "ready" && revision === currentRevision) {
                 readyPreview = {id:submission.id, revision, rendered};
                 answerWhenReady();
             }
-            if (job.stage === "queued" && revision === currentRevision) get("step").textContent = "Waiting for the search server…";
-            if (job.stage === "encoding") get("step").textContent = "Encoding the question with google/embeddinggemma-2…";
+            if (job.stage === "queued" && revision === currentRevision) get("step").textContent = "Your question is waiting for the search server.";
+            if (job.stage === "encoding") get("step").textContent = "google/embeddinggemma-2 is turning your question into a vector.";
             if (job.stage === "searching") {
-                get("step").textContent = "Searching IVFFlat lists and scoring cosine similarity in parallel…";
+                get("step").textContent = "We search the IVFFlat lists and calculate exact cosine scores at the same time.";
                 if (get("results").hidden) drawMap(map, job.query_xy);
             }
-            if (job.trace && !displayed) {
-                await showTrace(job.trace, map, job.query_xy, current, 120);
-                if (!current()) return;
-                const original = [...job.trace.documents].sort((a,b) => (a.cosine_rank || 0) - (b.cosine_rank || 0));
-                renderDocuments(original);
-                get("step").textContent = "Reranking passages with BAAI/bge-reranker-base…";
-                displayed = true;
-                await delay(180);
+            if (job.trace && !mapAnimation) {
+                mapAnimation = showTrace(job.trace, map, job.query_xy, current, 120);
+                if (job.stage !== "ready") renderDocuments(job.trace.documents);
+                get("step").textContent = "BAAI/bge-reranker-base is comparing each passage with your question.";
             }
-            if (!current()) return;
+            const ranking = job.trace?.ranking;
+            if (ranking && lastScoredCount < 0) {
+                renderRanking(ranking, "cosine_similarity");
+                await delay(450);
+                if (!current()) continue;
+                if (ranking.some(p => p.fusion_score != null)) {
+                    if (ranking.some(p => p.bm25_score != null)) {
+                        renderRanking(ranking, "bm25_score");
+                        await delay(450);
+                        if (!current()) continue;
+                    }
+                    renderRanking(ranking, "fusion_score");
+                    await delay(450);
+                    if (!current()) continue;
+                }
+                lastScoredCount = 0;
+            }
+            if (ranking && job.trace.scored_count > lastScoredCount) {
+                renderRanking(ranking, "rerank_score");
+                lastScoredCount = job.trace.scored_count;
+            }
             if (job.stage === "ready") {
+                await mapAnimation;
+                if (!current()) return;
                 renderDocuments(job.trace.documents, true);
-                get("step").textContent = revision === currentRevision ? "Live scores and ranks updated." : "Updating scores…";
+                get("step").textContent = "The passages are in rank order.";
                 return;
             }
             await delay(180);
         }
     } catch (error) {
-        if (revision === currentRevision) get("step").textContent = error instanceof TypeError ? "Cannot reach the Docker search server." : error.message;
+        if (revision === currentRevision) get("step").textContent = error instanceof TypeError ? "The browser could not reach the Docker search server." : error.message;
     } finally {
         finishRendering();
     }
@@ -323,7 +379,7 @@ function editQuestion(event) {
         return;
     }
     if (!event?.isComposing) answerTimer = setTimeout(requestAnswer, answerPauseMs);
-    get("step").textContent = "Updating scores…";
+    get("step").textContent = "We’re updating the scores.";
     if (firstEdit) {
         // Put the preview in view while keeping the caret in the field.
         if (form.getBoundingClientRect().top > (window.visualViewport?.height || innerHeight) / 3)
@@ -364,7 +420,7 @@ form.addEventListener("submit", event => {
     progress.hidden = false;
     progress.open = true;
     get("response").hidden = true;
-    get("step").textContent = "Searching the patrol reports…";
+    get("step").textContent = "We’re searching the patrol reports.";
     editQuestion();
     requestAnswer();
     if (!readyPreview && !previewRunning && !pendingPreview) {
