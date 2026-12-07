@@ -54,6 +54,32 @@ docker compose exec qwen /app/llama-server --list-devices
 
 EmbeddingGemma encodes questions on the GPU, BGE reranks the passages there and llama.cpp runs Qwen’s model layers there. PostgreSQL runs IVFFlat, cosine and BM25 queries on the CPU. Switching between the CPU and CUDA images reuses the stored archive.
 
+## Host the full site on Modal
+
+Modal serves the HTML, search API, PostgreSQL archive and all three models from one worker. The build restores the archive and creates the IVFFlat index once. Each worker opens its own copy of that database. The deployment image preserves the archive when the idle worker releases its GPU. Changes to the searchable archive require a new export and deployment.
+
+Export the archive from the computer that holds the index. Run these commands from the repository root.
+
+```bash
+mkdir -p .archive
+docker compose exec -T database pg_dump -U patrol -d patrol_reports -Fc -Z 1 \
+  -n patrol_archive -T 'patrol_archive.ivf_trace_*' > .archive/patrol.dump.part && \
+  mv .archive/patrol.dump.part .archive/patrol.dump
+```
+
+Sign in to the intended Modal workspace. Run `uvx --from modal==1.7.0 modal deploy scripts/modal_app.py` to deploy with proxy authentication. For public access under the free credits, set the workspace **spend limit** to $0 in Usage & Billing. Then deploy again with public access enabled. [Modal billing limits](https://modal.com/docs/guide/budgets)
+
+```bash
+PATROL_MODAL_PUBLIC=1 uvx --from modal==1.7.0 modal deploy scripts/modal_app.py
+```
+
+After public access is enabled, open the Modal URL or use it to time a search. The first request after an idle period also starts the database and loads the models.
+
+```bash
+PATROL_MODAL_URL=https://junewayne--submarine-patrol-search-search.us-east.modal.run
+python3 scripts/time_answer.py --api "$PATROL_MODAL_URL" "When did S-11's fifth war patrol begin and end?"
+```
+
 ## Try the full archive on Oracle Always Free
 
 Choose an Ubuntu `VM.Standard.A1.Flex` instance labeled **Always Free** in your home region. Allocate 2 OCPUs, 12 GB RAM and an 80 GB boot volume within your account's free allowance. Install Docker Engine and Compose v2 on the VM. For the trial, the API listens on localhost and you can connect over SSH. [Oracle limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)

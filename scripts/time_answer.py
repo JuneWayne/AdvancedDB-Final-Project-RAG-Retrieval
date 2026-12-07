@@ -6,9 +6,9 @@ from time import monotonic, sleep
 from urllib.request import Request, urlopen
 
 
-def request(url, *, body=None):
+def request(url, *, body=None, timeout=20):
     data = json.dumps(body).encode() if body is not None else None
-    with urlopen(Request(url, data=data, headers={"Content-Type": "application/json"}), timeout=20) as response:
+    with urlopen(Request(url, data=data, headers={"Content-Type": "application/json"}), timeout=timeout) as response:
         return json.load(response)
 
 
@@ -53,6 +53,7 @@ if __name__ == "__main__":
     parser.add_argument("--api", default="http://127.0.0.1:8000")
     args = parser.parse_args()
     api = args.api.rstrip("/")
-    print(json.dumps(request(api + "/health")), flush=True)
+    # The first request can start a Modal worker and load all three models.
+    print(json.dumps(request(api + "/health", timeout=480)), flush=True)
     for question in args.questions:
         print(json.dumps(measure(api, question)), flush=True)

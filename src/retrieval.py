@@ -7,6 +7,9 @@ from operator import itemgetter
 from database import vector_literal
 from passages import words
 
+RERANKER_MODEL = "BAAI/bge-reranker-base"
+RERANKER_REVISION = "2cfc18c9415c912f9d8155881c133215df768a70"
+
 
 def load_reranker():
     from sentence_transformers import CrossEncoder
@@ -14,7 +17,7 @@ def load_reranker():
     # Use CUDA explicitly when the deployment requires GPU inference.
     device = "cuda" if os.environ.get("PATROL_REQUIRE_CUDA") == "1" else None
     # Pin the cross-encoder revision so its scores remain comparable across runs.
-    return CrossEncoder("BAAI/bge-reranker-base", revision="2cfc18c9415c912f9d8155881c133215df768a70", device=device)
+    return CrossEncoder(RERANKER_MODEL, revision=RERANKER_REVISION, device=device)
 
 
 def vector_search(connection, question_vector, hull_number, limit, method, probes):
