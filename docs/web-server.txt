@@ -1,0 +1,32 @@
+HANDLE SEARCH AND ANSWER REQUESTS
+
+PURPOSE
+The server assigns each search an ID so we can check its progress and get the results.
+
+SOURCE
+src/web_server.py
+
+FUNCTIONS
+initialize()
+update(job_id, stage, **fields)
+exact_scan(vector)
+answer_search(job_id, question, documents)
+run_search(job_id, question, preview)
+request_answer(job_id, *, cancel=False)
+submit_search(question, preview)
+
+class SearchHandler(BaseHTTPRequestHandler)
+
+METHODS
+respond(self, status, body=b'', content_type='application/json')
+do_OPTIONS(self)
+do_DELETE(self)
+do_POST(self)
+do_GET(self)
+
+BEHAVIOR
+POST /api/preview starts exact cosine search and IVFFlat in parallel. For the full
+archive, we add BM25 matches before BGE scores the passages. GET /api/search/{id}
+returns the current stage and results. POST /api/answer/{id} sends the ranked
+passages to Qwen. DELETE /api/answer/{id} cancels an answer that is still waiting.
+Qwen has its own worker so another question can start searching while it answers.

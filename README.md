@@ -1,1 +1,92 @@
-# AdvancedDB-Final-Project-RAG-Retrieval
+# ww2 submarine patrol OCRed reports
+
+This is a dataset of 52,886 page transcriptions from typed and handwritten patrol reports by 251 United States Navy submarines during their missions from 1941 to 1945. The reports include field observations and accounts of battles. Seven of the 251 submarines in these reports are listed below.
+
+1. USS Tambor
+2. USS Cavalla
+3. USS Finback
+4. USS Narwhal
+5. USS Darter
+6. USS Dace
+7. USS Torsk ...
+
+These are digitally scanned copies of microfilm from the U.S. National Archives hosted on maritime.org. The dataset publisher processed those reports via OCR (optical character recognition). According to its provenance descriptions on Hugging Face, the publisher used the open-source DeepSeek-OCR model for 26,116 transcriptions and Gemini 2.5 Flash, Gemini 2.0 Flash Experimental and GPT-4o mini for the rest.
+
+It has been demonstrated that the OCR results include gibberish, misread names and dates as well as text in foreign languages. Though the OCR wasn’t perfect, it managed to record enough useful and interesting reports for us to do document Q&A.
+
+In this UI, we demonstrate how via Q&A we can uncover some of the interesting facts about the Pacific theater conflict. These primary historical sources give us a more firsthand picture of how the Pacific war was fought and how it led to the demise of the Imperial Japanese Navy.
+
+[Hugging Face dataset](https://huggingface.co/datasets/wfzimmerman/us-submarine-war-patrol-reports) · [An example report](https://drive.google.com/file/d/1r953O_2WRmK8roVQkVpg89Fq9xD6a_EL/view#page=6)
+
+We can follow seven events in the patrol reports from the warning at Manila Bay to the ceasefire off Japan. [Pacific war map and search questions](docs/pacific-theater.md)
+
+## Start here for the team handoff
+
+To try the pipeline on a new computer, install Docker with Compose v2 and run these commands in a shell. This first run uses the OCR pages in the repo and downloads the models. Open the local site after the API is healthy.
+
+```bash
+git clone https://github.com/JuneWayne/AdvancedDB-Final-Project-RAG-Retrieval.git
+cd AdvancedDB-Final-Project-RAG-Retrieval
+PATROL_COLLECTION=demo docker compose up -d --build --wait
+docker compose exec api python src/report_search.py ask "When did S-11's fifth war patrol begin and end?"
+docker compose exec api python src/evaluate.py data/patrol-date-question.jsonl --collection demo
+```
+
+The sample answer can be checked against S-11 page 24. For the full 410,219-passage archive, run the command in the next section. The same database volume keeps the sample and the archive in separate schemas. [Local site](http://localhost:8000) · [Remaining course work and evaluation commands](docs/team-handoff.md) · [Original proposal](<Advanced Database Proposal (1).pdf>)
+
+## Run the search server
+
+You can search the reports on GitHub Pages. To run the same site on your computer, use `docker compose up -d --build --wait` from the project folder. On the first run, Docker downloads the source files and builds the archive before the search server starts. This can take hours. PostgreSQL saves each batch as it finishes so the next run can pick up where it stopped. Docker keeps the index and the model files in named volumes. Qwen2.5-7B-Instruct needs 4.68 GB of model files. [Live search page](https://junewayne.github.io/AdvancedDB-Final-Project-RAG-Retrieval/) · [Local search page](http://localhost:8000)
+
+The server searches the IVFFlat lists and calculates exact cosine scores at the same time. BM25 finds passages that use words from the question and reciprocal rank fusion combines the keyword and vector rankings. BAAI/bge-reranker-base scores up to 32 passages and selects the five best distinct pages.
+
+Qwen2.5-7B-Instruct reads the ranked passages and answers through llama.cpp. The course asks us to include this answer step. [Final project requirements](https://researcher111.github.io/AdvanceDatabase/project.html)
+
+## Run a question from the terminal
+
+We can ask the same question from the terminal. Start Docker first so the terminal can reach PostgreSQL and Qwen2.5-7B-Instruct. The encoder uses CUDA if it is available and uses the CPU otherwise.
+
+```bash
+docker compose up -d --build --wait
+uv venv --allow-existing --python 3.14
+uv pip install -r requirements.txt
+.venv/bin/python src/report_search.py --collection archive ask "When did S-11's fifth war patrol begin and end?"
+```
+
+Page 24 of `SS-116_S-11.pdf` gives the patrol dates as July 18 through August 6, 1942. To ask another question, run `ask` again. Docker keeps the index when the database stops. Run `docker compose up -d --wait` to start it again. To use another PostgreSQL database, set `DATABASE_URL` and install pgvector 0.8 or later.
+
+## Test retrieval
+
+```bash
+.venv/bin/python src/verify_patrol_dates.py
+.venv/bin/python src/report_search.py build
+.venv/bin/python src/report_search.py ask "When did S-11 reach Balboa?" --hull SS-116 --method hybrid --search-only
+.venv/bin/python src/evaluate.py data/patrol-date-question.jsonl --method ivfflat --probes 2
+```
+
+The patrol date check builds its own collection and asks two questions in separate processes. It checks the dates of S-11’s fifth patrol against page 24 and S-13’s first patrol against page 5. The evaluation file contains one example question. For the course evaluation, we use our own human-written questions in the same JSONL format.
+
+The terminal uses IVFFlat by default. Use `--method exact` to compare all eligible vectors, `--method bm25` to search for words or `--method hybrid` to combine both rankings. Add `--rerank` to score the passages with BGE. Add `--json` to get the passages, answer and citations in one JSON object.
+
+## Index another collection
+
+```bash
+.venv/bin/python src/report_search.py --collection sample_windows build --chunking windows
+.venv/bin/python src/report_search.py --collection sample_windows ask "When did S-13's first patrol end?"
+```
+
+To build the full archive on your GPU, start PostgreSQL with `docker compose up -d database` and run `.venv/bin/python src/archive.py`. Docker uses that index when you open the site. To import a different export, use `build --pages /path/to/pages.jsonl` and give its commit hash in `--dataset-revision`. Use `--lists` for the number of IVFFlat lists and `--metadata-dir` for the directory containing the three publisher CSV files. The same inputs reuse the same index. Give the collection a new name if you change the source, model or passage settings. [Search methods](docs/methods.md) · [Database design](docs/database-design.md) · [UML signatures](docs/UML.txt) · [Class and script index](docs/class-index.txt)
+
+## Use the Docker backend from GitHub Pages
+
+GitHub Pages hosts the files in `web/`. The Docker server handles search requests over HTTPS. The public search works while the server and its tunnel are running. [GitHub Pages documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
+
+On the WSL machine hosting the demo, open Ubuntu after a reboot and run `python3 scripts/start_public.py` from the project folder. The script starts the services and updates GitHub Pages if the tunnel address has changed. It uses your GitHub CLI login, Git credential helper or `GH_TOKEN` to set the Actions variable and run the workflow. It prints the site address when the change is live.
+
+For a new deployment with a fixed hostname, set up the connection once.
+
+1. Set `TUNNEL_TOKEN` for a named Cloudflare tunnel and run `docker compose --profile stable up -d --build`. Set its public-hostname service to `http://api:8000`.
+2. In the repository settings, select **Pages → Source → GitHub Actions**. Under **Secrets and variables → Actions → Variables**, set `PATROL_API_URL` to the public HTTPS origin of the tunnel.
+3. Push the web files and `.github/workflows/pages.yml` to `main` or run **Actions → Publish patrol search → Run workflow**. Run the workflow again after changing the variable. The default allowed origin is `https://junewayne.github.io`. Set `PAGES_ORIGIN` in Compose if your Pages domain differs.
+
+A quick tunnel gets a new address when it restarts. To try a temporary address, add `?api=https://YOUR-TUNNEL.trycloudflare.com` to the Pages URL. A named tunnel keeps the same hostname. [Cloudflare tunnel documentation](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)

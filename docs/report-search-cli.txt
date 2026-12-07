@@ -1,0 +1,20 @@
+BUILD AND SEARCH THE REPORT INDEX FROM THE TERMINAL
+
+PURPOSE
+We can build a collection or ask a question from the terminal.
+
+SOURCE
+src/report_search.py
+
+FUNCTIONS
+positive_integer(value)
+arguments()
+main()
+
+BEHAVIOR
+The build command creates the collection in PostgreSQL. The ask command searches it
+and returns the passages. With --search-only we see the passages directly. Otherwise
+Qwen answers the question and cites the pages it used.
+
+TESTS
+verify_patrol_dates.py

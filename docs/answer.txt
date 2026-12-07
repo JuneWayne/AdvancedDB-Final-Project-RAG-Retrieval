@@ -1,0 +1,17 @@
+ANSWERS AND SOURCE CITATIONS
+
+PURPOSE
+We send the question and the numbered passages to Qwen2.5-7B-Instruct.
+
+SOURCE
+src/answer.py
+
+FUNCTIONS
+generate_answer(question, passages)
+
+BEHAVIOR
+If Qwen cites [2], we show the second passage and its original page. We can then read
+the report and check whether it supports the answer.
+
+TESTS
+verify_patrol_dates.py

@@ -1,0 +1,36 @@
+TRACE AN IVFFLAT SEARCH
+
+PURPOSE
+We use the stored IVFFlat lists to show which passages the database searched.
+
+SOURCE
+src/search_trace.py
+
+FUNCTIONS
+prepare_trace(connection)
+score_passages(connection, query, limit, *, exact)
+search_trace(connection, query_vector, probes=2, *, comparison_future=None)
+fetch_documents(connection, passage_ids, query)
+hybrid_candidates(connection, question, vector, candidates)
+
+class ClusterMap
+
+FIELDS
+mean: ndarray
+axes: ndarray
+data: dict
+
+CONSTRUCTOR
+__init__(self, connection)
+
+METHODS
+project(self, vector)
+
+BEHAVIOR
+We read the centers and list membership from the index. For the full archive, the map
+samples up to four passages from each list and draws them on two axes. The search
+still compares all 768 dimensions. We keep the best passage from each of the first
+five distinct pages.
+
+TESTS
+test_search_trace.py (search trace functions)

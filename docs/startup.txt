@@ -1,0 +1,26 @@
+START THE PUBLIC DEMO
+
+PURPOSE
+We use these scripts to download Qwen and connect the public site to Docker.
+
+SOURCE
+scripts/download_qwen.py
+
+FUNCTIONS
+file_digest(path)
+download_shard(directory, filename, size, expected_digest)
+
+SOURCE
+scripts/start_public.py
+
+FUNCTIONS
+tunnel_address()
+github_token()
+synchronize(address)
+published_address_matches(pages_url, address)
+
+BEHAVIOR
+We check each model file against its expected size and SHA-256 checksum. If we need a
+new copy, we download it in blocks and verify it before replacing the old one. The
+startup script reads the tunnel address from Docker and updates GitHub Pages when
+that address changes.

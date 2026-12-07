@@ -1,0 +1,43 @@
+services:
+  # Verify both model files before the inference server opens them.
+  qwen-weights:
+    image: python:3.14-slim
+    command: ["python", "/setup/download_qwen.py"]
+    volumes:
+      - qwen_models:/models
+      - ./scripts/download_qwen.py:/setup/download_qwen.py:ro
+
+  qwen:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:9e7c030bddeb9cbaff272a4998bae7ddc6fb27fe218046d32be994beb87fe167
+    depends_on:
+      qwen-weights:
+        condition: service_completed_successfully
+    command:
+      - --model
+      - /models/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf
+      - --alias
+      - Qwen2.5-7B-Instruct
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - "4096"
+      - --parallel
+      - "1"
+      - --threads
+      - "8"
+    volumes:
+      - qwen_models:/models:ro
+    ports:
+      - "127.0.0.1:18081:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      start_period: 90s
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+volumes:
+  qwen_models:

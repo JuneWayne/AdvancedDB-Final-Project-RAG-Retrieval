@@ -1,0 +1,1 @@
+{"question_id": "s11-fifth-patrol-dates", "question_text": "When did S-11's fifth war patrol begin and end?", "author_name": "Integration test fixture", "question_set": "patrol_dates", "evidence": [{"hull_number": "SS-116", "pdf_filename": "SS-116_S-11.pdf", "report_part": "1", "page_number": 24, "quote": "PERIOD FROM JULY 18, 1942 to AUGUST 6, 1942."}]}

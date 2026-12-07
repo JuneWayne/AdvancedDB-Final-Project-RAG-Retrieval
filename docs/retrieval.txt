@@ -1,0 +1,27 @@
+FIND AND RANK PASSAGES
+
+PURPOSE
+We rank the passages for a terminal question or an evaluation question here.
+
+SOURCE
+src/retrieval.py
+
+FUNCTIONS
+load_reranker()
+vector_search(connection, question_vector, hull_number, limit, method, probes)
+keyword_matches(connection, question, hull_number, limit, *, cached=False)
+keyword_search(connection, question, hull_number, limit, *, cached=False)
+fusion_scores(*rankings)
+fuse_rankings(*rankings)
+first_pages(passages, limit)
+rerank_passages(reranker, question, passages)
+retrieve(connection, encoder, question, method, hull_number, probes, limit=5, reranker=None, *, question_vector=None)
+
+BEHAVIOR
+Vector search compares the question with the passage vectors. BM25 looks for words
+such as Balboa. Hybrid search combines both lists using 1 / (60 + rank) for each
+match. If we select BGE, it reads each passage alongside the question and ranks the
+shortlist again.
+
+TESTS
+verify_patrol_dates.py and test_search_trace.py

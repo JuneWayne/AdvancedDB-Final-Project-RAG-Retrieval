@@ -1,0 +1,203 @@
+PATROL SEARCH UML
+
+RELATIONSHIPS
+
+  SearchHandler --> web_server.run_search and web_server.answer_search
+  web_server --> PassageEncoder, ClusterMap, search_trace, retrieval.load_reranker and answer
+  report_search --> database, PassageEncoder, retrieval and answer
+  database --> passages and PostgreSQL
+  retrieval --> PassageEncoder, PostgreSQL and the optional BGE reranker
+  answer --> Qwen 7B
+  benchmark_search --> database, PassageEncoder and retrieval
+  evaluate --> database, PassageEncoder and retrieval
+  verify_patrol_dates --> report_search (command line)
+  SearchTraceTest --> search_trace, retrieval and database
+  start_public --> Docker Compose and GitHub Pages
+  Docker Compose --> download_qwen
+
+SIGNATURES
+Each block shows the fields and functions we use in that class or script.
+
+module src/report_search.py {
+  ROOT
+
+  positive_integer(value)
+  arguments()
+  main()
+}
+
+module src/database.py {
+  SOURCE_REVISION
+  DEFAULT_DATABASE
+  SCHEMA_FILE
+
+  connect(collection)
+  vector_literal(vector)
+  insert_page(connection, page, dataset_revision, method, encoder)
+  import_metadata(connection, metadata_dir)
+  build_collection(connection, schema, args)
+}
+
+module src/passages.py {
+  EMBEDDING_MODEL
+  EMBEDDING_REVISION
+  WINDOW_TOKENS
+  OVERLAP_TOKENS
+  ENTRY_START
+  WORD
+
+  stable_id(*parts)
+  words(text)
+  source_page_key(page)
+  passage_prefix(page)
+  passage_rows(page_id, method, position, start, end, token_count, text)
+  split_page(text, tokenizer, method)
+  class PassageEncoder
+}
+
+class PassageEncoder {
+  device: str
+  tokenizer: tokenizer from AutoTokenizer
+  model: model from AutoModel
+
+  __init__(self)
+  encode_question(self, question)
+  encode(self, texts)
+}
+
+module src/retrieval.py {
+  load_reranker()
+  vector_search(connection, question_vector, hull_number, limit, method, probes)
+  keyword_matches(connection, question, hull_number, limit, *, cached=False)
+  keyword_search(connection, question, hull_number, limit, *, cached=False)
+  fusion_scores(*rankings)
+  fuse_rankings(*rankings)
+  first_pages(passages, limit)
+  rerank_passages(reranker, question, passages)
+  retrieve(connection, encoder, question, method, hull_number, probes, limit=5, reranker=None, *, question_vector=None)
+}
+
+module src/search_trace.py {
+  END_OF_CHAIN
+  COMPARISON_LIMIT
+
+  prepare_trace(connection)
+  score_passages(connection, query, limit, *, exact)
+  search_trace(connection, query_vector, probes=2, *, comparison_future=None)
+  fetch_documents(connection, passage_ids, query)
+  hybrid_candidates(connection, question, vector, candidates)
+  class ClusterMap
+}
+
+class ClusterMap {
+  mean: ndarray
+  axes: ndarray
+  data: dict
+
+  __init__(self, connection)
+  project(self, vector)
+}
+
+module src/web_server.py {
+  logger
+  ROOT
+  COLLECTION
+  PAGES_ORIGIN
+  WEB
+  ASSETS
+  jobs
+  jobs_lock
+  worker
+  answer_worker
+  encoder
+  reranker
+  cluster_map
+
+  initialize()
+  update(job_id, stage, **fields)
+  exact_scan(vector)
+  answer_search(job_id, question, documents)
+  run_search(job_id, question, preview)
+  request_answer(job_id, *, cancel=False)
+  submit_search(question, preview)
+  class SearchHandler
+}
+
+class SearchHandler(BaseHTTPRequestHandler) {
+  respond(self, status, body=b'', content_type='application/json')
+  do_OPTIONS(self)
+  do_DELETE(self)
+  do_POST(self)
+  do_GET(self)
+}
+
+module src/answer.py {
+  GENERATOR_MODEL
+
+  generate_answer(question, passages)
+}
+
+module src/evaluate.py {
+  save_question(connection, question)
+  evidence_scores(spans, passages)
+  evaluate(connection, questions, method, probes)
+}
+
+module src/verify_patrol_dates.py {
+  ROOT
+  CLI
+
+  ask(collection, question, *options)
+  check_answers(collection)
+  main()
+}
+
+module src/test_search_trace.py {
+  class SearchTraceTest
+}
+
+class SearchTraceTest(unittest.TestCase) {
+  test_lists_and_document_ranking_match_the_index(self)
+}
+
+module scripts/download_qwen.py {
+  REVISION
+  BASE_URL
+  SHARDS
+  BLOCK_SIZE
+
+  file_digest(path)
+  download_shard(directory, filename, size, expected_digest)
+}
+
+module scripts/start_public.py {
+  ROOT
+
+  tunnel_address()
+  github_token()
+  synchronize(address)
+  published_address_matches(pages_url, address)
+}
+
+module src/archive.py {
+  FILES
+  PAGE_COUNT
+  BOAT_COUNT
+  LIST_COUNT
+  GROUP_SIZE
+
+  fetch_sources(directory)
+  page_batches(path)
+  encode_batch(batch, encoder)
+  copy_rows(connection, table, rows)
+  load_sources(connection, directory)
+  fingerprint()
+  load_vectors(connection, batch, spans, vectors)
+  finish_index(connection)
+  build_archive(directory)
+}
+
+module src/benchmark_search.py {
+  lookup(connection, method, question, vector, probes)
+  benchmark(probes)
+}

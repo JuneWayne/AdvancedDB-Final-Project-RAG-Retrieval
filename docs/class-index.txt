@@ -1,0 +1,24 @@
+CLASS AND SCRIPT DOCUMENTATION INDEX
+
+We keep the class and function signatures in UML.txt. The Source column gives the
+path from the project root and the Design file column points to the file in docs/.
+
+Name | Source | Design file | Tests
+answer | src/answer.py | answer.txt | verify_patrol_dates.py
+archive | src/archive.py | archive.txt | Build checks for source counts and vector coverage
+benchmark_search | src/benchmark_search.py | evaluation.txt | Full archive lookup benchmark
+ClusterMap | src/search_trace.py | search-trace.txt | No dedicated test in the repository
+database | src/database.py | database.txt | verify_patrol_dates.py
+download_qwen | scripts/download_qwen.py | startup.txt | No dedicated test in the repository
+evaluate | src/evaluate.py | evaluation.txt | No dedicated test in the repository
+PassageEncoder | src/passages.py | passages.txt | verify_patrol_dates.py (through build and ask)
+passages | src/passages.py | passages.txt | verify_patrol_dates.py (through build and ask)
+report_search | src/report_search.py | report-search-cli.txt | verify_patrol_dates.py
+retrieval | src/retrieval.py | retrieval.txt | verify_patrol_dates.py and test_search_trace.py
+search_trace | src/search_trace.py | search-trace.txt | test_search_trace.py (search trace functions)
+SearchHandler | src/web_server.py | web-server.txt | No dedicated test in the repository
+SearchTraceTest | src/test_search_trace.py | evaluation.txt | Test case
+verify_patrol_dates | src/verify_patrol_dates.py | evaluation.txt | Test script
+start_public | scripts/start_public.py | startup.txt | No dedicated test in the repository
+test_search_trace | src/test_search_trace.py | evaluation.txt | Test script
+web_server | src/web_server.py | web-server.txt | No dedicated test in the repository

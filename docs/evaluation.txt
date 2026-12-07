@@ -1,0 +1,46 @@
+CHECK RETRIEVAL RESULTS AND PATROL DATES
+
+PURPOSE
+We use marked lines from the reports to check whether search returns the evidence for
+a question.
+
+SOURCE
+src/evaluate.py
+
+FUNCTIONS
+save_question(connection, question)
+evidence_scores(spans, passages)
+evaluate(connection, questions, method, probes)
+
+SOURCE
+src/verify_patrol_dates.py
+
+FUNCTIONS
+ask(collection, question, *options)
+check_answers(collection)
+main()
+
+SOURCE
+src/test_search_trace.py
+
+class SearchTraceTest(unittest.TestCase)
+
+METHODS
+test_lists_and_document_ranking_match_the_index(self)
+
+BEHAVIOR
+For each question set, we calculate evidence Recall@5 and MRR@5. We also compare
+IVFFlat’s ten nearest passages with exact search when ten reference passages exist.
+The patrol date check compares two patrol dates against S-11 page 24 and S-13 page 5. The
+trace test checks the passage IDs, scores, page order and character positions against
+PostgreSQL.
+
+SOURCE
+src/benchmark_search.py
+
+FUNCTIONS
+lookup(connection, method, question, vector, probes)
+benchmark(probes)
+
+We run the eight questions in data/timing-questions.txt against the full archive.
+Each method returns ten passage IDs.

@@ -1,0 +1,25 @@
+BUILD THE FULL OCR ARCHIVE
+
+PURPOSE
+We use this script to build the full archive that people search in the demo.
+
+SOURCE
+src/archive.py
+
+FUNCTIONS
+fetch_sources(directory)
+page_batches(path)
+encode_batch(batch, encoder)
+copy_rows(connection, table, rows)
+load_sources(connection, directory)
+fingerprint()
+load_vectors(connection, batch, spans, vectors)
+finish_index(connection)
+build_archive(directory)
+
+BEHAVIOR
+We check the downloaded files against their saved checksums and keep each OCR copy
+under its own page ID. PostgreSQL saves each batch of passages, vectors and word
+counts together with the last source row. If the build stops, it can continue from
+that row. The index is ready once all pages have passages and the IVFFlat index
+exists.

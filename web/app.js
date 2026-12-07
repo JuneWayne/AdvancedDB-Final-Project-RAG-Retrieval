@@ -271,6 +271,7 @@ function resetSearch(question) {
 }
 
 async function runQuery(question, revision) {
+    // An earlier search can finish after an edit. Only the current revision can update the results.
     const current = () => revision === currentRevision;
     let finishRendering;
     const rendered = new Promise(resolve => { finishRendering = resolve; });
@@ -388,6 +389,7 @@ function editQuestion(event) {
             if (progress.open && !get("map").hasChildNodes()) drawMap(map, null);
         }).catch(() => {}); // runQuery reports connection errors in the panel.
     }
+    // While typing continues, cap the wait so a preview can start before the reader finishes.
     if (!burstStart) burstStart = performance.now();
     const wait = firstEdit ? 0 : Math.min(180, Math.max(0, 500 - (performance.now() - burstStart)));
     previewTimer = setTimeout(() => {

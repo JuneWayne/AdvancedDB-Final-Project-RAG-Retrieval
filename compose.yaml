@@ -1,0 +1,84 @@
+include:
+  - compose.qwen.yaml
+
+services:
+  database:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: patrol_reports
+      POSTGRES_USER: patrol
+      POSTGRES_PASSWORD: patrol_local
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - patrol_database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U patrol -d patrol_reports"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  # This one-time job resumes from the last batch saved in PostgreSQL.
+  archive-index:
+    image: patrol-query:local
+    pull_policy: never
+    command: ["python", "src/archive.py"]
+    environment:
+      DATABASE_URL: postgresql://patrol:patrol_local@database:5432/patrol_reports
+      PATROL_COLLECTION: ${PATROL_COLLECTION:-archive}
+      PATROL_ARCHIVE_DIR: /models/patrol-archive
+    volumes:
+      - patrol_embeddings:/models
+    depends_on:
+      database:
+        condition: service_healthy
+  api:
+    build: .
+    image: patrol-query:local
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://patrol:patrol_local@database:5432/patrol_reports
+      QWEN_BASE_URL: http://qwen:8080
+      PAGES_ORIGIN: ${PAGES_ORIGIN:-https://junewayne.github.io}
+      PATROL_COLLECTION: ${PATROL_COLLECTION:-archive}
+    depends_on:
+      # Start serving queries after the index builder exits successfully.
+      archive-index:
+        condition: service_completed_successfully
+      database:
+        condition: service_healthy
+      qwen:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - patrol_embeddings:/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5m
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    profiles: ["public"]
+    command: tunnel --no-autoupdate --protocol http2 --url http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+
+  named-tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    profiles: ["stable"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    command: tunnel --no-autoupdate run
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  patrol_embeddings:
+  patrol_database:

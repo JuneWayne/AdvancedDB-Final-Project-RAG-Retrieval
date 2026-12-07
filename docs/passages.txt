@@ -1,0 +1,38 @@
+SPLIT AND ENCODE REPORT PAGES
+
+PURPOSE
+We split each OCR page into passages and turn each passage or question into a vector.
+
+SOURCE
+src/passages.py
+
+FUNCTIONS
+stable_id(*parts)
+words(text)
+source_page_key(page)
+passage_prefix(page)
+passage_rows(page_id, method, position, start, end, token_count, text)
+split_page(text, tokenizer, method)
+
+class PassageEncoder
+
+FIELDS
+device: str
+tokenizer: tokenizer from AutoTokenizer
+model: model from AutoModel
+
+CONSTRUCTOR
+__init__(self)
+
+METHODS
+encode_question(self, question)
+encode(self, texts)
+
+BEHAVIOR
+For each passage, we keep the start position, end position and token count. We can
+read its words again with page[start:end]. PassageEncoder averages the token vectors
+and scales the result to unit length. For a question, it adds the question prompt
+before encoding.
+
+TESTS
+verify_patrol_dates.py (through build and ask)

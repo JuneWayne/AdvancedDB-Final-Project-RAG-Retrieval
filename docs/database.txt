@@ -1,0 +1,22 @@
+STORE AND INDEX REPORT PAGES
+
+PURPOSE
+We use PostgreSQL to store the original OCR and index the passages from each page.
+
+SOURCE
+src/database.py
+
+FUNCTIONS
+connect(collection)
+vector_literal(vector)
+insert_page(connection, page, dataset_revision, method, encoder)
+import_metadata(connection, metadata_dir)
+build_collection(connection, schema, args)
+
+BEHAVIOR
+Each collection has its own schema. When we split a page, we keep its page ID and
+character positions so we can find the same words in the report. We store the
+passages, word counts and vectors before we build the IVFFlat index.
+
+TESTS
+verify_patrol_dates.py

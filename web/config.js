@@ -6,6 +6,7 @@ window.patrolApiBase = function () {
         if (window.location.hostname.endsWith(".github.io")) {
             throw new Error("The search server URL is missing.");
         }
+        // When Docker serves the page locally, the search API shares its origin.
         return window.location.origin;
     }
 

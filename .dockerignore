@@ -1,0 +1,11 @@
+*
+!requirements.txt
+!src/
+!src/*.py
+!src/*.sql
+!data/
+!data/*.jsonl
+!data/timing-questions.txt
+!web/
+!web/**
+**/__pycache__/
