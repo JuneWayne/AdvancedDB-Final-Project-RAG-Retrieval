@@ -22,13 +22,23 @@ function svgNode(name, attrs, label) {
 }
 
 function passageName(row) {
-    const boat = row.pdf_filename.replace(/^SS-\d+_/, "").replace(/\.pdf$/i, "");
-    return boat + ", section " + (row.position_on_page + 1) + ", page " + row.page_number;
+    const boat = row.boat_name || row.pdf_filename.replace(/^SS-\d+_/, "").replace(/\.pdf$/i, "");
+    const part = row.report_part && row.report_part !== "1" ? ", part " + row.report_part : "";
+    return boat + part + ", section " + (row.position_on_page + 1) + ", page " + row.page_number;
 }
 
-function drawMap(map, query, searched = []) {
+function drawMap(map, query, searched = [], nearest = []) {
     const svg = get("map");
-    const points = [...map.centers, ...map.members].map(row => row.xy);
+    let centersToDraw = map.centers;
+    let membersToDraw = map.members;
+    if (map.centers.length > 16) {
+        const overview = map.centers.filter((row, i) => i % Math.ceil(map.centers.length / 12) === 0);
+        const context = nearest.length ? nearest.slice(0, 12) : overview;
+        const visible = new Set([...searched, ...context.map(row => row.cluster_id)]);
+        centersToDraw = map.centers.filter(row => visible.has(row.cluster_id));
+        membersToDraw = map.members.filter(row => visible.has(row.cluster_id));
+    }
+    const points = [...centersToDraw, ...membersToDraw].map(row => row.xy);
     if (query) points.push(query);
     const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
     const xmin = Math.min(...xs), xmax = Math.max(...xs);
@@ -36,21 +46,21 @@ function drawMap(map, query, searched = []) {
     const scale = Math.min(348 / (xmax - xmin || 1), 204 / (ymax - ymin || 1));
     const x = p => 210 + (p[0] - (xmin + xmax) / 2) * scale;
     const y = p => 130 - (p[1] - (ymin + ymax) / 2) * scale;
-    const centers = new Map(map.centers.map(row => [row.cluster_id, row.xy]));
+    const centers = new Map(centersToDraw.map(row => [row.cluster_id, row.xy]));
     const selected = new Set(searched);
     const nodes = [];
     const line = (a, b, cls) => svgNode("line", {x1:x(a), y1:y(a), x2:x(b), y2:y(b), class:cls});
-    for (const row of map.members) {
+    for (const row of membersToDraw) {
         if (selected.has(row.cluster_id)) nodes.push(line(centers.get(row.cluster_id), row.xy, "link"));
     }
     if (query) {
         for (const id of searched) nodes.push(line(query, centers.get(id), "probe"));
     }
-    for (const row of map.members) {
+    for (const row of membersToDraw) {
         const cls = selected.has(row.cluster_id) ? "member scanned" : "member";
         nodes.push(svgNode("circle", {cx:x(row.xy), cy:y(row.xy), r:4, class:cls}, passageName(row)));
     }
-    for (const row of map.centers) {
+    for (const row of centersToDraw) {
         const cx = x(row.xy), cy = y(row.xy), id = row.cluster_id;
         nodes.push(svgNode("path", {
             d:`M${cx} ${cy-6}l6 6 -6 6 -6 -6z`, class:selected.has(id) ? "centroid active" : "centroid"
@@ -80,7 +90,9 @@ function renderDocuments(documents, reranked = false) {
     get("documents").replaceChildren(...documents.map((row, index) => {
         const item = element("li");
         const details = element("details");
-        details.append(element("summary", row.boat_name + ", page " + row.page_number), element("div", row.original_ocr_text, "ocr"));
+        const part = row.report_part && row.report_part !== "1" ? ", part " + row.report_part : "";
+        const copy = row.source_occurrence > 1 ? ", OCR copy " + row.source_occurrence : "";
+        details.append(element("summary", row.boat_name + part + ", page " + row.page_number + copy), element("div", row.original_ocr_text, "ocr"));
         const metrics = element("ul");
         const cosineRank = reranked ? row.cosine_rank : index + 1;
         metrics.append(element("li", "Cosine similarity " + number(row.cosine_similarity) + " (rank " + cosineRank + ")"));
@@ -109,7 +121,7 @@ async function showTrace(trace, map, query, current, frameDelay) {
         if (!current()) return;
         const count = Math.ceil(lists.length * frame / frames);
         const end = Math.ceil(trace.comparisons.length * frame / frames);
-        if (map) drawMap(map, query, lists.slice(0, count).map(row => row.cluster_id));
+        if (map) drawMap(map, query, lists.slice(0, count).map(row => row.cluster_id), trace.clusters);
         renderScores(trace.comparisons.slice(previous, end));
         previous = end;
         await delay(frameDelay);
@@ -134,7 +146,11 @@ let activeAnswer;
 const answerPauseMs = 750;
 
 function loadMap() {
-    if (!mapPromise) mapPromise = Promise.resolve().then(() => readJson(window.patrolApiBase() + "/api/index-map")).catch(error => {
+    if (!mapPromise) mapPromise = Promise.resolve().then(() => readJson(window.patrolApiBase() + "/api/index-map")).then(map => {
+        if (map.coverage) get("coverage").textContent = "You can search " + map.coverage.pages.toLocaleString("en-US") +
+            " OCR pages from " + map.coverage.boats.toLocaleString("en-US") + " U.S. submarines.";
+        return map;
+    }).catch(error => {
         mapPromise = undefined;
         throw error;
     });
@@ -170,7 +186,8 @@ async function answerWhenReady() {
             if (revision !== currentRevision) return;
             if (job.stage === "error") throw new Error(job.error);
             if (job.stage === "done") {
-                const citations = job.citations.map(c => "[" + c.number + "] " + c.pdf + ", page " + c.page);
+                const citations = job.citations.map(c => "[" + c.number + "] " + c.pdf + ", page " + c.page +
+                    (c.source_occurrence > 1 ? ", OCR copy " + c.source_occurrence : ""));
                 get("answer").textContent = [job.answer, ...citations].join("\n");
                 get("response").hidden = false;
                 get("step").textContent = "Search complete.";
@@ -248,7 +265,7 @@ async function runQuery(question, revision) {
                 if (!current()) return;
                 const original = [...job.trace.documents].sort((a,b) => (a.cosine_rank || 0) - (b.cosine_rank || 0));
                 renderDocuments(original);
-                get("step").textContent = "Reranking the five pages with BGE…";
+                get("step").textContent = "Reranking passages with BGE…";
                 displayed = true;
                 await delay(180);
             }
