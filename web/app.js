@@ -341,6 +341,14 @@ function editQuestion(event) {
     }, wait);
 }
 
+questionInput.addEventListener("keydown", event => {
+    if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ||
+        event.isComposing || questionInput.value || !questionInput.placeholder) return;
+    event.preventDefault();
+    questionInput.value = questionInput.placeholder;
+    questionInput.setSelectionRange(questionInput.value.length, questionInput.value.length);
+    editQuestion();
+});
 questionInput.addEventListener("focus", () => {
     loadMap().catch(() => {}); // runQuery reports failures when the reader enters a question.
 }, {once:true});
