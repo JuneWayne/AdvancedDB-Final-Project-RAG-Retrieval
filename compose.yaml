@@ -4,6 +4,7 @@ include:
 services:
   database:
     image: pgvector/pgvector:pg17
+    restart: unless-stopped
     environment:
       POSTGRES_DB: patrol_reports
       POSTGRES_USER: patrol
