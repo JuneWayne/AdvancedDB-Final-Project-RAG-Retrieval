@@ -42,6 +42,14 @@ h2 { margin: .45rem 0; font-size: 1.3rem; }
 .legend { font-size: .85rem; line-height: 1.45; margin-top: .35rem; }
 #ranking-stage { min-height: 1.4em; margin: 0 0 .4rem; font-size: .88rem; }
 .score-table { max-height: 22rem; min-height: 5rem; overflow: auto; overflow-anchor: none; border-block: 1px solid #cfcfcf; }
+#pending-query { padding: .65rem .35rem; overflow: hidden; }
+#query-terms { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .45rem; }
+#query-terms span { font-size: .85rem; overflow-wrap: anywhere; animation: query-term .22s ease-out; }
+.score-scan { height: 3px; background: #efefef; margin-top: .6rem; overflow: hidden; }
+.score-scan::after { content: ""; display: block; width: 36%; height: 100%; background: #626262;
+  animation: score-scan 1.2s ease-in-out infinite alternate; }
+@keyframes score-scan { from { transform: translateX(0); } to { transform: translateX(178%); } }
+@keyframes query-term { from { opacity: .35; transform: translateY(.3rem); } to { opacity: 1; transform: translateY(0); } }
 .score-table table { border-spacing: 0; width: 100%; table-layout: fixed; font-size: .79rem; font-variant-numeric: tabular-nums; }
 .score-table th, .score-table td { text-align: right; padding: .45rem .25rem; border-bottom: 1px solid #e7e7e7; }
 .score-table th { position: sticky; z-index: 2; top: 0; background: white; }
@@ -77,6 +85,6 @@ h2 { margin: .45rem 0; font-size: 1.3rem; }
   .archive-photo { height: 7.5rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #map .probe { animation: none; }
+  #map .probe, #query-terms span, .score-scan::after { animation: none; }
   #map .member { transition: none; }
 }

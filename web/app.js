@@ -76,7 +76,19 @@ function drawMap(map, query, searched = [], nearest = []) {
     svg.replaceChildren(...nodes);
 }
 
+function updatePendingQuery(question) {
+    const pending = get("pending-query");
+    const terms = get("query-terms");
+    const words = question.match(/\S+/g) || [];
+    pending.hidden = !words.length;
+    let i = 0;
+    while (i < words.length && terms.children[i]?.textContent === words[i]) i++;
+    while (terms.children.length > i) terms.lastElementChild.remove();
+    for (const word of words.slice(i)) terms.append(element("span", word));
+}
+
 function renderRanking(passages, metric) {
+    get("pending-query").hidden = true;
     const body = get("scores");
     const nodes = new Map([...body.rows].map(tr => [tr.dataset.id, tr]));
     const previous = new Map([...nodes].map(([id, tr]) => [id, tr.getBoundingClientRect().top]));
@@ -262,6 +274,7 @@ function resetSearch(question) {
     progress.open = Boolean(question);
     get("response").hidden = true;
     get("scores").replaceChildren();
+    updatePendingQuery(question);
     get("ranking-stage").textContent = "";
     get("results").hidden = true;
     if (question) return currentRevision;
@@ -304,7 +317,7 @@ async function runQuery(question, revision) {
             if (job.stage === "queued" && revision === currentRevision) get("step").textContent = "Your question is waiting for the search server.";
             if (job.stage === "encoding") get("step").textContent = "google/embeddinggemma-2 is turning your question into a vector.";
             if (job.stage === "searching") {
-                get("step").textContent = "We search the IVFFlat lists and calculate exact cosine scores at the same time.";
+                get("step").textContent = "Searching the IVFFlat lists and calculating exact cosine scores.";
                 if (get("results").hidden) drawMap(map, job.query_xy);
             }
             if (job.trace && !mapAnimation) {
@@ -343,7 +356,10 @@ async function runQuery(question, revision) {
             await delay(180);
         }
     } catch (error) {
-        if (revision === currentRevision) get("step").textContent = error instanceof TypeError ? "The browser could not reach the Docker search server." : error.message;
+        if (revision === currentRevision) {
+            get("pending-query").hidden = true;
+            get("step").textContent = error instanceof TypeError ? "The browser could not reach the Docker search server." : error.message;
+        }
     } finally {
         finishRendering();
     }
@@ -380,7 +396,7 @@ function editQuestion(event) {
         return;
     }
     if (!event?.isComposing) answerTimer = setTimeout(requestAnswer, answerPauseMs);
-    get("step").textContent = "We’re updating the scores.";
+    get("step").textContent = "Updating passage scores.";
     if (firstEdit) {
         // Put the preview in view while keeping the caret in the field.
         if (form.getBoundingClientRect().top > (window.visualViewport?.height || innerHeight) / 3)
@@ -422,10 +438,13 @@ form.addEventListener("submit", event => {
     progress.hidden = false;
     progress.open = true;
     get("response").hidden = true;
-    get("step").textContent = "We’re searching the patrol reports.";
+    get("step").textContent = "Searching the patrol reports.";
     editQuestion();
     requestAnswer();
     if (!readyPreview && !previewRunning && !pendingPreview) {
+        get("scores").replaceChildren();
+        get("ranking-stage").textContent = "";
+        updatePendingQuery(question);
         clearTimeout(previewTimer);
         pendingPreview = {question, revision:currentRevision};
         pumpPreview();
