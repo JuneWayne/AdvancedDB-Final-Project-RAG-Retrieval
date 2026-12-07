@@ -1,6 +1,7 @@
 """We split each OCR page into passages and keep the positions of the original words."""
 
 import json
+import os
 import re
 from bisect import bisect_left, bisect_right
 from collections import Counter
@@ -55,6 +56,8 @@ class PassageEncoder:
         from transformers import AutoConfig, AutoModel, AutoTokenizer
 
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        if self.device == "cpu" and os.environ.get("PATROL_REQUIRE_CUDA") == "1":
+            raise RuntimeError("CUDA is unavailable. Check GPU access inside the search container.")
         self.tokenizer = AutoTokenizer.from_pretrained(EMBEDDING_MODEL, revision=EMBEDDING_REVISION)
         # The OCR corpus uses only the text weights of this multimodal checkpoint.
         config = AutoConfig.from_pretrained(

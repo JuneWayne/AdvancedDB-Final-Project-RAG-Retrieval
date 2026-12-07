@@ -1,0 +1,7 @@
+services:
+  api:
+    gpus: all
+  archive-index:
+    gpus: all
+  qwen:
+    gpus: all

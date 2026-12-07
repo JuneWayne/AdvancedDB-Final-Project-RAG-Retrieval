@@ -1,5 +1,6 @@
 """We find passages by cosine distance, by matching words with BM25 or by combining both rankings."""
 
+import os
 from collections import defaultdict
 from operator import itemgetter
 
@@ -10,7 +11,8 @@ from passages import words
 def load_reranker():
     from sentence_transformers import CrossEncoder
 
-    return CrossEncoder("BAAI/bge-reranker-base", revision="2cfc18c9415c912f9d8155881c133215df768a70")
+    device = "cuda" if os.environ.get("PATROL_REQUIRE_CUDA") == "1" else None
+    return CrossEncoder("BAAI/bge-reranker-base", revision="2cfc18c9415c912f9d8155881c133215df768a70", device=device)
 
 
 def vector_search(connection, question_vector, hull_number, limit, method, probes):

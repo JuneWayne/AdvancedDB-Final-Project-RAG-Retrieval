@@ -1,0 +1,14 @@
+# This WSL Docker Engine uses the Windows GPU driver through /dev/dxg.
+x-wsl-gpu: &wsl-gpu
+  devices:
+    - /dev/dxg:/dev/dxg
+  volumes:
+    - /usr/lib/wsl/lib:/usr/lib/wsl/lib:ro
+    - /usr/lib/wsl/drivers:/usr/lib/wsl/drivers:ro
+  environment:
+    LD_LIBRARY_PATH: /usr/lib/wsl/lib:/usr/local/cuda/lib64:/usr/local/nvidia/lib:/usr/local/nvidia/lib64
+
+services:
+  api: *wsl-gpu
+  archive-index: *wsl-gpu
+  qwen: *wsl-gpu

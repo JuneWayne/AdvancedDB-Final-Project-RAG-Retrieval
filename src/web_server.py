@@ -256,7 +256,10 @@ class SearchHandler(BaseHTTPRequestHandler):
         if path == "/api/index-map":
             return self.respond(200, cluster_map.data)
         if path == "/health":
-            return self.respond(200, {"status": "ready", **cluster_map.data["coverage"]})
+            return self.respond(200, {
+                "status": "ready", **cluster_map.data["coverage"],
+                "encoder_device": str(encoder.model.device), "reranker_device": str(reranker.device),
+            })
         if path.startswith("/api/search/"):
             with jobs_lock:
                 job = jobs.get(path.removeprefix("/api/search/"))

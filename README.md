@@ -42,6 +42,18 @@ The server searches the IVFFlat lists and calculates exact cosine scores at the 
 
 Qwen2.5-7B-Instruct reads the ranked passages and answers through llama.cpp. The course asks us to include this answer step. [Final project requirements](https://researcher111.github.io/AdvanceDatabase/project.html)
 
+## Run the models on an NVIDIA GPU
+
+On a Linux host with the NVIDIA Container Toolkit, set `COMPOSE_FILE=compose.yaml:compose.gpu.yaml:compose.nvidia.yaml` in a project-local `.env` file. On our WSL host, Docker Engine reaches the Windows driver through `/dev/dxg`, so our `.env` uses `COMPOSE_FILE=compose.yaml:compose.gpu.yaml:compose.wsl-gpu.yaml`. Docker Compose reads this setting on each start.
+
+```bash
+docker compose up -d --build --wait
+curl http://localhost:8000/health
+docker compose exec qwen /app/llama-server --list-devices
+```
+
+EmbeddingGemma encodes questions on the GPU, BGE reranks the passages there and llama.cpp runs Qwen’s model layers there. PostgreSQL runs IVFFlat, cosine and BM25 queries on the CPU. Switching between the CPU and CUDA images reuses the stored archive.
+
 ## Run a question from the terminal
 
 We can ask the same question from the terminal. Start Docker first so the terminal can reach PostgreSQL and Qwen2.5-7B-Instruct. The encoder uses CUDA if it is available and uses the CPU otherwise.
