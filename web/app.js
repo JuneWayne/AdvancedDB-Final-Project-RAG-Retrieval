@@ -156,6 +156,11 @@ function renderDocuments(documents, reranked = false) {
     }));
 }
 
+function searchErrorCaption(error) {
+    if (error instanceof TypeError) return "The browser could not reach the search server";
+    return error.message.replace(/\.$/, "").replace(/\. +/g, " · ");
+}
+
 async function readJson(url, options) {
     const response = await fetch(url, options);
     if (!response.ok) {
@@ -240,21 +245,21 @@ async function answerWhenReady() {
             // A user can edit the question while a poll is in flight.
             if (revision !== currentRevision) return;
             if (job.stage === "error") throw new Error(job.error);
-            if (job.stage === "waiting") get("step").textContent = "Your pages are ready. Your answer is waiting for Qwen2.5-7B-Instruct.";
-            if (job.stage === "answering") get("step").textContent = "Qwen2.5-7B-Instruct is reading the passages to answer your question.";
+            if (job.stage === "waiting") get("step").textContent = "Waiting for qwen2.5-7B";
+            if (job.stage === "answering") get("step").textContent = "qwen2.5-7B reading documents and generating answer...";
             if (job.stage === "done") {
                 const citations = job.citations.map(c => "[" + c.number + "] " + c.pdf + ", page " + c.page +
                     (c.source_occurrence > 1 ? ", OCR copy " + c.source_occurrence : ""));
                 get("answer").textContent = [job.answer, ...citations].join("\n");
                 get("response").hidden = false;
-                get("step").textContent = "Search complete.";
+                get("step").textContent = "Search complete";
                 progress.open = false;
                 return;
             }
             await delay(350);
         }
     } catch (error) {
-        if (revision === currentRevision) get("step").textContent = error.message;
+        if (revision === currentRevision) get("step").textContent = searchErrorCaption(error);
     } finally {
         // Only the current answer can release the state for this question.
         if (revision === currentRevision) {
@@ -328,16 +333,16 @@ async function runQuery(question, revision) {
                 readyPreview = {id:submission.id, revision, rendered};
                 answerWhenReady();
             }
-            if (job.stage === "queued" && revision === currentRevision) get("step").textContent = "Your question is waiting for the search server.";
-            if (job.stage === "encoding") get("step").textContent = "google/embeddinggemma-2 is turning your question into a vector.";
+            if (job.stage === "queued" && revision === currentRevision) get("step").textContent = "Your question is waiting for the search server";
+            if (job.stage === "encoding") get("step").textContent = "google/embeddinggemma-2 is turning your question into a vector";
             if (job.stage === "searching") {
-                get("step").textContent = "Searching the IVFFlat lists and calculating exact cosine scores.";
+                get("step").textContent = "Searching the IVFFlat lists and calculating exact cosine scores";
                 if (get("results").hidden) drawMap(map, job.query_xy);
             }
             if (job.trace && !mapAnimation) {
                 mapAnimation = showTrace(job.trace, map, job.query_xy, current, 120);
                 if (job.stage !== "ready") renderDocuments(job.trace.documents);
-                get("step").textContent = "BAAI/bge-reranker-base is comparing each passage with your question.";
+                get("step").textContent = "BAAI/bge-reranker-base is comparing each passage with your question";
             }
             const ranking = job.trace?.ranking;
             if (ranking && lastScoredCount < 0) {
@@ -364,7 +369,7 @@ async function runQuery(question, revision) {
                 await mapAnimation;
                 if (!current()) return;
                 renderDocuments(job.trace.documents, true);
-                get("step").textContent = "The passages are in rank order.";
+                get("step").textContent = "The passages are in rank order";
                 return;
             }
             await delay(180);
@@ -372,7 +377,7 @@ async function runQuery(question, revision) {
     } catch (error) {
         if (revision === currentRevision) {
             get("pending-query").hidden = true;
-            get("step").textContent = error instanceof TypeError ? "The browser could not reach the Docker search server." : error.message;
+            get("step").textContent = searchErrorCaption(error);
         }
     } finally {
         finishRendering();
@@ -414,7 +419,7 @@ function editQuestion(event) {
     }
     // Wait for the user to finish composing a character before scheduling generation.
     if (!event?.isComposing) answerTimer = setTimeout(requestAnswer, answerPauseMs);
-    get("step").textContent = "Updating passage scores.";
+    get("step").textContent = "Updating passage scores";
     if (firstEdit) {
         // Put the preview in view while keeping the caret in the field.
         if (form.getBoundingClientRect().top > (window.visualViewport?.height || innerHeight) / 3)
@@ -459,7 +464,7 @@ form.addEventListener("submit", event => {
     progress.hidden = false;
     progress.open = true;
     get("response").hidden = true;
-    get("step").textContent = "Searching the patrol reports.";
+    get("step").textContent = "Searching the patrol reports";
     editQuestion();
     // An explicit search can request generation before the typing timer fires.
     requestAnswer();
