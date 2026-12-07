@@ -194,6 +194,10 @@ async function answerWhenReady() {
                 get("response").hidden = false;
                 get("step").textContent = "Search complete.";
                 progress.open = false;
+                activeAnswer = undefined;
+                readyPreview = undefined;
+                wantsAnswer = false;
+                button.disabled = false;
                 return;
             }
             await delay(350);
@@ -257,6 +261,7 @@ async function runQuery(question, revision) {
                 readyPreview = {id:submission.id, revision, rendered};
                 answerWhenReady();
             }
+            if (job.stage === "queued" && revision === currentRevision) get("step").textContent = "Waiting for the search server…";
             if (job.stage === "encoding") get("step").textContent = "Encoding the question with google/embeddinggemma-2…";
             if (job.stage === "searching") {
                 get("step").textContent = "Searching IVFFlat lists and scoring cosine similarity in parallel…";
@@ -344,8 +349,13 @@ questionInput.addEventListener("compositionend", editQuestion);
 window.addEventListener("pageshow", () => { if (questionInput.value) editQuestion(); });
 form.addEventListener("submit", event => {
     event.preventDefault();
+    if (button.disabled) return;
+    if (!questionInput.value.trim()) questionInput.value = questionInput.placeholder;
     const question = questionInput.value.trim();
-    if (!question || button.disabled) return;
+    progress.hidden = false;
+    progress.open = true;
+    get("response").hidden = true;
+    get("step").textContent = "Searching the patrol reports…";
     editQuestion();
     requestAnswer();
     if (!readyPreview && !previewRunning && !pendingPreview) {
@@ -353,4 +363,14 @@ form.addEventListener("submit", event => {
         pendingPreview = {question, revision:currentRevision};
         pumpPreview();
     }
+});
+
+get("timeline").addEventListener("click", event => {
+    const choice = event.target.closest("button");
+    if (!choice) return;
+    questionInput.value = choice.textContent;
+    get("timeline").open = false;
+    questionInput.focus();
+    editQuestion();
+    form.requestSubmit();
 });
