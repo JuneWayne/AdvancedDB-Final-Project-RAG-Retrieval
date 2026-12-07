@@ -9,8 +9,22 @@
         carrier: new Path2D("M-59 -9 H59 L54 -5 L47 1 H-47 L-56 -3 Z M-58 -13 H60 V-10 H-58 Z M-20 -14 V-22 H-16 V-26 H-14 V-22 H-7 V-19 H-2 V-14 Z"),
         destroyer: new Path2D("M-42 -6 L-20 -6 L-17 -9 H44 L37 -1 Q5 4 -36 0 Z M-24 -7 L-22 -15 H-16 L-15 -7 Z M-11 -8 V-18 H-6 V-8 Z M0 -9 V-17 H6 V-21 H11 V-14 H15 V-9 Z M24 -9 V-12 H30 L33 -9 Z"),
         sub: new Path2D("M-39 -3 L-41 -10 L-37 -10 L-32 -5 Q-17 -9 8 -7 Q30 -7 41 -1 Q35 6 12 7 Q-15 9 -34 2 L-40 7 L-41 6 L-39 1 L-45 1 L-45 -1 Z M-6 -7 L-4 -14 H5 L8 -7 Z"),
-        fighter: new Path2D("M-12 0 L-14 -5 L-11 -5 L-7 -2 L-2 -2 L1 -5 Q4 -7 6 -3 L10 -2 Q14 -1 13 1 L4 2 L-3 7 L-6 7 L-3 2 L-10 1 L-14 3 L-15 2 Z")
     };
+    const corsair = {
+        body: new Path2D("M-22 0 L-22 -9 Q-19 -11 -17 -7 L-14 -2 L-6 -3 Q-5 -7 0 -7 L4 -4 L15 -4 Q18 -4 18 -2 V3 Q14 6 4 4 L-15 2 L-22 3 Z"),
+        farWing: new Path2D("M-3 -1 L-8 -7 L-8 -14 L-5 -14 L0 -7 L5 -2 Z"),
+        wing: new Path2D("M-5 1 L3 2 L2 7 L-7 15 Q-10 16 -11 13 L-4 6 Z"),
+        canopy: new Path2D("M-6 -3 Q-5 -7 -1 -7 L2 -4 Z"),
+        paint: "#274e68", shade: "#183a51", light: "#4a738d"
+    };
+    const zero = {
+        body: new Path2D("M-22 0 Q-21 -11 -18 -10 Q-15 -10 -15 -3 L-7 -3 L-4 -6 Q0 -9 4 -5 L6 -3 H14 Q17 -3 17 -1 V3 Q12 5 5 4 L-15 2 L-21 3 Z"),
+        farWing: new Path2D("M0 0 L-8 -12 Q-9 -15 -5 -14 Q-1 -12 6 -3 Z"),
+        wing: new Path2D("M-4 1 L7 2 Q4 7 -7 14 Q-13 17 -12 13 Z"),
+        canopy: new Path2D("M-7 -3 L-4 -6 Q0 -8 4 -4 L5 -3 Z"),
+        paint: "#52655c", shade: "#354940", light: "#778879"
+    };
+    const star = new Path2D("M0 -2.7 L.7 -.8 L2.6 -.8 L1 .4 L1.6 2.4 L0 1.2 L-1.6 2.4 L-1 .4 L-2.6 -.8 L-.7 -.8 Z");
     let width, height, scale, surface, frame;
     let visible = false, time = 2, previous;
 
@@ -30,6 +44,37 @@
         ctx.ellipse(x, y, rx, ry, 0, 0, tau);
         ctx.fillStyle = color;
         ctx.fill();
+    }
+    function aircraft(model, bank, propeller) {
+        ctx.save();
+        ctx.scale(1, bank);
+        ctx.fillStyle = model.shade;
+        ctx.fill(model.farWing);
+        ctx.restore();
+        ctx.fillStyle = model.paint;
+        ctx.fill(model.body);
+        ctx.fillStyle = "#c4d7db";
+        ctx.fill(model.canopy);
+        line(-2, -6, -1, -3, model.shade, .85);
+        line(-20, 1, -13, 0, model.light, 1.2);
+        line(13, -3, 13, 3, model.shade, 1.4);
+        ctx.save();
+        ctx.scale(1, bank);
+        ctx.fillStyle = model.light;
+        ctx.fill(model.wing);
+        ctx.translate(-5, 8);
+        if (model === corsair) {
+            ellipse(0, 0, 3.1, 3.1, model.shade);
+            ctx.fillStyle = "#f4f4e9";
+            ctx.fill(star);
+        } else {
+            ellipse(0, 0, 2.8, 2.8, "#9d463e");
+        }
+        ctx.restore();
+        const blade = 2 + 6 * Math.abs(Math.cos(propeller));
+        ellipse(19, 0, 1.4, 8, "#859ba24d");
+        line(18, -blade, 20, blade, "#394850", 1.2);
+        ellipse(19, 0, 1.7, 1.4, "#a3adb0");
     }
     function waterline(y, amplitude, phase) {
         const path = new Path2D();
@@ -111,11 +156,14 @@
                 for (const x of [-39, -29, 31]) {
                     ctx.save();
                     ctx.translate(x, -15);
-                    ctx.scale(.23, .23);
-                    ctx.fill(hull.fighter);
+                    ctx.scale(.20, .20);
+                    aircraft(direction === 1 ? corsair : zero, .45, 0);
                     ctx.restore();
                 }
                 for (let x = -39; x <= 39; x += 8) line(x, -7, x + 3, -7, "#bcc9ca");
+                const phase = direction === 1 ? .45 : 2.1;
+                carrierGun(46, 1, phase);
+                carrierGun(-48, -1, phase + 1.6);
             } else {
                 line(29, -12, 38, -14, color, 1.5);
                 line(-27, -9, -34, -11, color, 1.4);
@@ -147,26 +195,39 @@
             splash(to, surface, (p - .62) / .38, scale);
         }
     }
-    function carrierFire(x, side, phase) {
-        const p = (time / 6 + phase) % 1;
-        if (p > .52) return;
-        const endX = x + side * width * .09, endY = surface - height * .29;
-        if (p < .3) {
-            const u = p / .3, tail = Math.max(0, u - .095);
-            const startY = surface - 7 * scale;
-            line(x + (endX - x) * tail, startY + (endY - startY) * tail,
-                x + (endX - x) * u, startY + (endY - startY) * u, "#a57952", 1.4 * scale);
-        } else {
-            const u = (p - .3) / .22;
-            ctx.save();
-            ctx.globalAlpha = .36 * (1 - u);
-            for (let i = 0; i < 5; i++) {
-                const angle = i * tau / 5, radius = (1 + 5 * u) * scale;
-                ellipse(endX + radius * Math.cos(angle), endY + radius * Math.sin(angle),
-                    (2 + 4 * u) * scale, (2 + 3 * u) * scale, "#667178");
-            }
-            ctx.restore();
+    // Each painted burst starts at its mount and ends in a small cloud above it.
+    function carrierGun(x, facing, phase) {
+        const beat = (time + phase) % 4.8;
+        const angle = -.91 + .11 * Math.sin(time * .72 + phase);
+        ctx.save();
+        ctx.translate(x, -10);
+        ctx.scale(facing, 1);
+        ellipse(0, 0, 4.5, 3, "#25343a");
+        ctx.rotate(angle);
+        const recoil = beat < .18 ? 1.4 * (1 - beat / .18) : 0;
+        const tip = 11 - recoil;
+        line(0, -1, tip, -1, "#263940", 2);
+        line(0, 1.4, tip - 1, 1.4, "#45565b", 1.6);
+        if (beat < .18) {
+            ellipse(tip + 2, 0, 3.8, 1.8, "#e5b46c");
         }
+        // Stagger the strokes in one burst so the tracer gaps remain visible.
+        for (let i = 0; i < 3; i++) {
+            const t = (beat - i * .22) / .95;
+            if (t < 0 || t > 1) continue;
+            const end = 11 + 61 * t;
+            line(Math.max(11, end - 7), 0, end, 0, "#aa713d", 1.8);
+        }
+        const puff = (beat - 1) / 1.15;
+        if (puff >= 0 && puff < 1) {
+            ctx.globalAlpha = .56 * (1 - puff);
+            for (let i = 0; i < 5; i++) {
+                const a = i * tau / 5;
+                const spread = 2 + 5 * puff;
+                ellipse(72 + spread * Math.cos(a), spread * Math.sin(a), 2.5 + 3 * puff, 2 + 3 * puff, "#627077");
+            }
+        }
+        ctx.restore();
     }
     // Flight starts on the deck. The direction follows the curve through each turn.
     function flight(p) {
@@ -190,13 +251,12 @@
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(heading);
-        ctx.scale(scale * .82, (aheadX >= x ? 1 : -1) * scale * .82);
-        ctx.fillStyle = side === 1 ? "#293e48" : "#566167";
-        ctx.fill(hull.fighter);
-        line(-2, -2, 3, -3, "#bdcdd1");
+        const size = Math.max(.73, scale * .96);
+        ctx.scale(size, (aheadX >= x ? 1 : -1) * size);
+        aircraft(side === 1 ? corsair : zero, .74 + .24 * Math.sin(p * tau * 2), time * 16 + side);
         if (p > .42 && p < .83 && (time * 3.5 + p) % 1 < .44) {
-            line(17, 0, 25, 0, "#9e7048", 1.5);
-            line(31, 0, 37, 0, "#9e7048", 1.2);
+            line(23, 0, 30, 0, "#9e7048", 1.5);
+            line(35, 0, 42, 0, "#9e7048", 1.2);
         }
         ctx.restore();
         const release = .47;
@@ -221,8 +281,6 @@
         vessel("destroyer", width * (.66 + sway), surface + 3, -1, scale * .9, "#4c5a60");
         shell(width * (.34 + sway) + 32 * scale, width * (.69 + sway), surface - 9 * scale, 0);
         shell(width * (.66 + sway) - 32 * scale, width * (.30 + sway), surface - 9 * scale, .49);
-        carrierFire(width * left + 46 * scale, 1, .67);
-        carrierFire(width * (1 - right) - 46 * scale, -1, .18);
         for (const offset of [0, .5]) {
             fighter((time / 15 + offset) % 1, 1, left);
             fighter((time / 15 + offset + .12) % 1, -1, right);
