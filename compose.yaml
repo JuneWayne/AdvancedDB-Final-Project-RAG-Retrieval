@@ -26,6 +26,7 @@ services:
     environment:
       DATABASE_URL: postgresql://patrol:patrol_local@database:5432/patrol_reports
       PATROL_COLLECTION: ${PATROL_COLLECTION:-archive}
+      OMP_NUM_THREADS: ${PATROL_CPU_THREADS:-4}
       PATROL_ARCHIVE_DIR: /models/patrol-archive
     volumes:
       - patrol_embeddings:/models
@@ -39,6 +40,7 @@ services:
     environment:
       DATABASE_URL: postgresql://patrol:patrol_local@database:5432/patrol_reports
       QWEN_BASE_URL: http://qwen:8080
+      OMP_NUM_THREADS: ${PATROL_CPU_THREADS:-4}
       PAGES_ORIGIN: ${PAGES_ORIGIN:-https://junewayne.github.io}
       PATROL_COLLECTION: ${PATROL_COLLECTION:-archive}
     depends_on:

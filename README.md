@@ -54,6 +54,46 @@ docker compose exec qwen /app/llama-server --list-devices
 
 EmbeddingGemma encodes questions on the GPU, BGE reranks the passages there and llama.cpp runs Qwen’s model layers there. PostgreSQL runs IVFFlat, cosine and BM25 queries on the CPU. Switching between the CPU and CUDA images reuses the stored archive.
 
+## Try the full archive on Oracle Always Free
+
+Choose an Ubuntu `VM.Standard.A1.Flex` instance labeled **Always Free** in your home region. Allocate 2 OCPUs, 12 GB RAM and an 80 GB boot volume within your account's free allowance. Install Docker Engine and Compose v2 on the VM. For the trial, the API listens on localhost and you can connect over SSH. [Oracle limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+
+On the machine with the indexed archive, export its PostgreSQL schema. The dump contains the OCR, word counts and passage vectors. PostgreSQL rebuilds IVFFlat during restore so the API must read the new list memberships on startup. Replace `oracle-patrol` with your VM's SSH alias.
+
+```bash
+mkdir -p .archive
+docker compose exec -T database pg_dump -U patrol -d patrol_reports -Fc -Z 1 \
+  -n patrol_archive -T 'patrol_archive.ivf_trace_*' > .archive/patrol.dump.part && \
+  mv .archive/patrol.dump.part .archive/patrol.dump
+scp .archive/patrol.dump oracle-patrol:~/
+```
+
+On the VM, use a fresh checkout and database volume. Restore the archive before starting the API. The CPU settings assign two inference threads to each model. The transaction rolls back the restore if an error occurs.
+
+```bash
+git clone https://github.com/JuneWayne/AdvancedDB-Final-Project-RAG-Retrieval.git
+cd AdvancedDB-Final-Project-RAG-Retrieval
+printf '%s\n' 'COMPOSE_FILE=compose.yaml' 'PATROL_CPU_THREADS=2' 'QWEN_THREADS=2' > .env
+docker compose up -d --wait database
+docker compose exec -T database psql -v ON_ERROR_STOP=1 -U patrol -d patrol_reports \
+  -c 'CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public'
+docker compose exec -T -e 'PGOPTIONS=-c maintenance_work_mem=384MB -c max_parallel_maintenance_workers=0' \
+  database pg_restore -U patrol -d patrol_reports --single-transaction --no-owner < ~/patrol.dump
+docker compose exec -T database vacuumdb -U patrol -d patrol_reports --analyze-only
+docker compose up -d --build --wait
+python3 scripts/time_answer.py "When did S-11's fifth war patrol begin and end?" \
+  "Why did Tambor hold fire near Midway?"
+```
+
+The timer reports seconds until five ranked pages appear and seconds until Qwen finishes. Run it again to measure repeat searches. From your own computer, use `ssh -L 18000:127.0.0.1:8000 oracle-patrol` and open `http://localhost:18000` to try typing a question. Keep GitHub Pages on the existing host until you accept the VM's response time.
+
+We tried these questions once on the laptop GPU and once with the encoder, BGE and Qwen sharing two x86 CPU threads. Both runs searched the full archive on the existing PostgreSQL server. Each returned five pages and a cited answer. Oracle Arm timings still need a separate test.
+
+| Question | CPU time to five pages | CPU time to answer from submission | GPU time to answer from submission |
+| --- | ---: | ---: | ---: |
+| When did S-11's fifth war patrol begin and end? | 24.1 s | 135.9 s | 9.5 s |
+| Why did Tambor hold fire near Midway? | 19.7 s | 186.8 s | 5.1 s |
+
 ## Run a question from the terminal
 
 We can ask the same question from the terminal. Start Docker first so the terminal can reach PostgreSQL and Qwen2.5-7B-Instruct. The encoder uses CUDA if it is available and uses the CPU otherwise.
