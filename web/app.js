@@ -22,7 +22,8 @@ function svgNode(name, attrs, label) {
 }
 
 function passageName(row) {
-    return row.pdf_filename + " · p. " + row.page_number + " · passage " + (row.position_on_page + 1);
+    const boat = row.pdf_filename.replace(/^SS-\d+_/, "").replace(/\.pdf$/i, "");
+    return boat + ", section " + (row.position_on_page + 1) + ", page " + row.page_number;
 }
 
 function drawMap(map, query, searched = []) {
@@ -65,15 +66,11 @@ function drawMap(map, query, searched = []) {
     svg.replaceChildren(...nodes);
 }
 
-function renderScores(rows, trace) {
+function renderScores(rows) {
     const body = get("scores");
     for (const row of rows) {
         const tr = element("tr", undefined, row.probed ? "scanned" : "");
-        const values = [
-            row.pdf_filename.replace(/^SS-\d+_/, "").replace(/\.pdf$/, "") + " · p. " + row.page_number + " ¶" + (row.position_on_page + 1),
-            row.cluster_id, number(row.dot_product), number(trace.query_norm), number(row.vector_norm), number(row.cosine_similarity)
-        ];
-        values.forEach(value => tr.append(element("td", value)));
+        tr.append(element("td", passageName(row)), element("td", number(row.cosine_similarity)));
         body.append(tr);
     }
 }
@@ -82,13 +79,13 @@ function renderDocuments(documents, reranked = false) {
     get("results").hidden = false;
     get("documents").replaceChildren(...documents.map((row, index) => {
         const item = element("li");
-        item.append(element("strong", row.boat_name + " · " + row.pdf_filename + " · p. " + row.page_number),
-            element("span", number(row.cosine_similarity) + " cosine", "doc-score"));
-        if (reranked) item.append(element("span",
-            "cosine #" + row.cosine_rank + " → BGE #" + (index + 1) + " · BGE score " + number(row.rerank_score), "doc-score"));
         const details = element("details");
-        details.append(element("summary", "Full text"), element("div", row.original_ocr_text, "ocr"));
-        item.append(details);
+        details.append(element("summary", row.boat_name + ", page " + row.page_number), element("div", row.original_ocr_text, "ocr"));
+        const metrics = element("ul");
+        const cosineRank = reranked ? row.cosine_rank : index + 1;
+        metrics.append(element("li", "Cosine similarity " + number(row.cosine_similarity) + " (rank " + cosineRank + ")"));
+        if (reranked) metrics.append(element("li", "BGE score " + number(row.rerank_score) + " (rank " + (index + 1) + ")"));
+        item.append(details, metrics);
         return item;
     }));
 }
@@ -113,13 +110,10 @@ async function showTrace(trace, map, query, current, frameDelay) {
         const count = Math.ceil(lists.length * frame / frames);
         const end = Math.ceil(trace.comparisons.length * frame / frames);
         if (map) drawMap(map, query, lists.slice(0, count).map(row => row.cluster_id));
-        renderScores(trace.comparisons.slice(previous, end), trace);
+        renderScores(trace.comparisons.slice(previous, end));
         previous = end;
-        get("cosine-summary").textContent = "Showing " + end + " of " + trace.indexed_count + " passage scores.";
         await delay(frameDelay);
     }
-    if (!current()) return;
-    get("cosine-summary").textContent += " Shading marks passages from searched lists.";
 }
 
 const questionInput = get("question");
@@ -214,7 +208,7 @@ function resetSearch(question) {
     if (question) return currentRevision;
     previewSession++;
     get("results").hidden = true;
-    for (const id of ["step", "map", "scores", "cosine-summary", "answer", "documents"])
+    for (const id of ["step", "map", "scores", "answer", "documents"])
         get(id).replaceChildren();
     return currentRevision;
 }

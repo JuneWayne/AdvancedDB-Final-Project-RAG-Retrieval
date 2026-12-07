@@ -37,11 +37,10 @@
           <h2>Cosine similarity</h2>
           <div class="score-table" tabindex="0" aria-label="Cosine similarities">
             <table>
-              <thead><tr><th>Passage</th><th>List</th><th>Dot</th><th>Query norm</th><th>Passage norm</th><th>Cosine</th></tr></thead>
+              <thead><tr><th scope="col">Passage</th><th scope="col">Cosine similarity</th></tr></thead>
               <tbody id="scores"></tbody>
             </table>
           </div>
-          <p id="cosine-summary"></p>
         </section>
       </div>
     </details>
@@ -50,10 +49,7 @@
         <h2>Qwen 7B response</h2>
         <div id="answer" aria-live="polite"></div>
       </section>
-      <section>
-        <h2>Top 5 documents</h2>
-        <ol id="documents"></ol>
-      </section>
+      <ol id="documents" aria-label="Ranked documents"></ol>
     </div>
   </main>
 </body>
