@@ -128,11 +128,20 @@ async function showTrace(trace, map, query, revision, animate) {
     get("cosine-summary").textContent += " Shading marks passages from searched lists.";
 }
 
+function renderCalculation(question, trace) {
+    const top = trace.comparisons[0];
+    get("formula").textContent = "“" + question + "” · " + formula + (top ? ". " + passageName(top) + ": " +
+        number(top.dot_product) + " ÷ (" + number(trace.query_norm) + " × " +
+        number(top.vector_norm) + ") ≈ " + number(top.cosine_similarity) : "");
+}
+
 const questionInput = get("question");
 const button = form.querySelector("button");
 const progress = get("progress");
 const formula = get("formula").textContent;
 let currentRevision = 0;
+let previewSession = 0;
+let shownRevision = 0;
 let previewTimer;
 let burstStart = 0;
 let pendingPreview;
@@ -147,15 +156,18 @@ function loadMap(api) {
     return mapPromise;
 }
 
-function resetSearch(question) {
+function resetSearch(question, editing = false) {
     currentRevision++;
     clearTimeout(previewTimer);
     pendingPreview = undefined;
     button.disabled = false;
     progress.hidden = !question;
     progress.open = Boolean(question);
-    get("results").hidden = true;
     get("response").hidden = true;
+    if (!editing || !question) previewSession++;
+    // Keep the last labeled scores readable while the next edit is being processed.
+    if (editing && question && !get("results").hidden) return currentRevision;
+    get("results").hidden = true;
     get("formula").textContent = formula;
     for (const id of ["step", "map", "scores", "cluster-summary", "cosine-summary", "answer", "documents"])
         get(id).replaceChildren();
@@ -163,6 +175,7 @@ function resetSearch(question) {
 }
 
 async function runQuery(question, revision, preview) {
+    const session = previewSession;
     const current = () => revision === currentRevision;
     let lastStep = performance.now();
     async function step(message) {
@@ -178,15 +191,23 @@ async function runQuery(question, revision, preview) {
                 method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question})
             })
         ]);
-        if (current()) {
+        if (current() && get("results").hidden) {
             drawMap(map, null);
             get("cluster-summary").textContent = "Each dot is a passage. Diamonds mark the cluster centers. The map projects 768 dimensions into two.";
         }
-        let encoded = false, displayed = false, reranked = false;
+        let encoded = false, projected = false, displayed = false, reranked = false;
         for (;;) {
             const job = await readJson(api + "/api/search/" + encodeURIComponent(submission.id));
             if (!current()) {
-                // Drain an older preview before sending the latest edit. Discard all its results.
+                // During continuous typing, show a finished prefix with its exact query label.
+                if (preview && job.stage === "ready" && session === previewSession &&
+                    revision > shownRevision && questionInput.value.trim().startsWith(question)) {
+                    renderCalculation(question, job.trace);
+                    await showTrace(job.trace, map, job.query_xy, currentRevision, false);
+                    renderDocuments(job.trace.documents, true);
+                    shownRevision = revision;
+                }
+                // Drain this request before sending the latest edit.
                 if (!preview || job.stage === "ready" || job.stage === "error") return;
                 await delay(180);
                 continue;
@@ -199,22 +220,21 @@ async function runQuery(question, revision, preview) {
                 encoded = true;
             }
             if (!current()) continue;
-            if (job.query_xy && !displayed && !get("map").querySelector(".query")) {
+            if (job.query_xy && !projected) {
                 await step("Searching IVFFlat lists and scoring cosine similarity in parallel…");
                 if (!current()) continue;
-                drawMap(map, job.query_xy);
+                if (get("results").hidden) drawMap(map, job.query_xy);
+                projected = true;
             }
             if (job.trace && !displayed) {
                 const trace = job.trace;
-                const top = trace.comparisons[0];
-                if (top) get("formula").textContent = formula + ". " + passageName(top) + ": " +
-                    number(top.dot_product) + " ÷ (" + number(trace.query_norm) + " × " +
-                    number(top.vector_norm) + ") ≈ " + number(top.cosine_similarity);
+                renderCalculation(question, trace);
                 await showTrace(trace, map, job.query_xy, revision, !preview);
                 if (!current()) continue;
                 // A quick rerank can finish between polls. Recover the original cosine order for display.
                 const original = [...trace.documents].sort((a,b) => (a.cosine_rank || 0) - (b.cosine_rank || 0));
                 renderDocuments(original);
+                shownRevision = revision;
                 await step("Reranking the five pages with BGE…");
                 displayed = true;
                 if (preview && job.stage === "ready") await delay(180);
@@ -260,7 +280,7 @@ async function pumpPreview() {
 
 function editQuestion(event) {
     const question = questionInput.value.trim();
-    const revision = resetSearch(question);
+    const revision = resetSearch(question, true);
     if (!question || event.isComposing) {
         burstStart = 0;
         return;
