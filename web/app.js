@@ -182,11 +182,12 @@ async function answerWhenReady() {
         await activeAnswer.started;
         await rendered;
         if (revision !== currentRevision) return;
-        get("step").textContent = "Qwen2.5-7B-Instruct is reading the retrieved passages…";
         while (revision === currentRevision) {
             const job = await readJson(api + "/api/search/" + encodeURIComponent(id));
             if (revision !== currentRevision) return;
             if (job.stage === "error") throw new Error(job.error);
+            if (job.stage === "waiting") get("step").textContent = "Waiting for Qwen2.5-7B-Instruct. Your ranked pages are below.";
+            if (job.stage === "answering") get("step").textContent = "Qwen2.5-7B-Instruct is reading the retrieved pages…";
             if (job.stage === "done") {
                 const citations = job.citations.map(c => "[" + c.number + "] " + c.pdf + ", page " + c.page +
                     (c.source_occurrence > 1 ? ", OCR copy " + c.source_occurrence : ""));
