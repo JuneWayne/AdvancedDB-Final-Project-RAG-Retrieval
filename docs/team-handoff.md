@@ -6,7 +6,7 @@ Start with the sample in the README if you want to check your setup before build
 
 The repository includes the original proposal, schema, source download and index build scripts, Docker setup, sample pages and evaluation code. The archive builder checks the source files against their published revision and saves its progress in PostgreSQL. Docker keeps the generated index in a named volume. The current archive tables and indexes take about 4.8 GB in PostgreSQL. Allow additional space for models, source downloads and Docker images. [Database design](database-design.md) · [Search methods and measured results](methods.md) · [Pacific theater questions](pacific-theater.md)
 
-In our schema a document is one OCR page. Each passage links to its page and each 768-dimensional embedding links to its passage. The PDF filename identifies the report. We keep the embedding model and revision once per collection. Evaluation labels link a question to the exact characters on a source page so we can reuse the labels after changing passage boundaries. The schema has no ingestion timestamp or explicit document title and its embedding key supports one model per collection. Explain these differences from the course table design in the report. [Schema and keys](../src/schema.sql)
+The archive has 52,886 rows in `documents` and 410,219 rows in `chunks`. Each document is one OCR page transcription from one of 301 distinct PDF filenames. Each chunk has one row in `embeddings` keyed by chunk ID and model. Each row in `eval_questions` lists the documents that contain its labeled evidence. New imports record the ingestion time. Earlier imports have no recorded timestamp. [Schema and keys](../src/schema.sql)
 
 ## What the team still needs to submit
 

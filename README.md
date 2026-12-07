@@ -67,13 +67,13 @@ docker compose exec -T database pg_dump -U patrol -d patrol_reports -Fc -Z 1 \
   mv .archive/patrol.dump.part .archive/patrol.dump
 ```
 
-Sign in to the intended Modal workspace. Run `uvx --from modal==1.7.0 modal deploy scripts/modal_app.py` to deploy with proxy authentication. For public access under the free credits, set the workspace **spend limit** to $0 in Usage & Billing. Then deploy again with public access enabled. [Modal billing limits](https://modal.com/docs/guide/budgets)
+Sign in to the intended Modal workspace. Run `uvx --from modal==1.7.0 modal deploy scripts/modal_app.py` to deploy with proxy authentication. In Usage & Billing, the workspace **spend limit** caps what you pay after credits. Then deploy with public access enabled. [Modal billing limits](https://modal.com/docs/guide/budgets)
 
 ```bash
 PATROL_MODAL_PUBLIC=1 uvx --from modal==1.7.0 modal deploy scripts/modal_app.py
 ```
 
-After public access is enabled, open the Modal URL or use it to time a search. The first request after an idle period also starts the database and loads the models.
+GitHub Pages sends searches to Modal. You can also open the Modal URL directly or use it to time a search. The first request after an idle period also starts the database and loads the models.
 
 ```bash
 PATROL_MODAL_URL=https://junewayne--submarine-patrol-search-search.us-east.modal.run
@@ -155,11 +155,11 @@ The terminal uses IVFFlat by default. Use `--method exact` to compare all eligib
 
 To build the full archive on your GPU, start PostgreSQL with `docker compose up -d database` and run `.venv/bin/python src/archive.py`. Docker uses that index when you open the site. To import a different export, use `build --pages /path/to/pages.jsonl` and give its commit hash in `--dataset-revision`. Use `--lists` for the number of IVFFlat lists and `--metadata-dir` for the directory containing the three publisher CSV files. The same inputs reuse the same index. Give the collection a new name if you change the source, model or passage settings. [Search methods](docs/methods.md) · [Database design](docs/database-design.md) · [UML signatures](docs/UML.txt) · [Class and script index](docs/class-index.txt)
 
-## Use the Docker backend from GitHub Pages
+## Switch GitHub Pages back to Docker
 
-GitHub Pages hosts the files in `web/`. The Docker server handles search requests over HTTPS. The public search works while the server and its tunnel are running. [GitHub Pages documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
+GitHub Pages hosts the files in `web/` and Modal serves the public search. If you choose to switch back to Docker, the public search then depends on the Docker server and its tunnel. [GitHub Pages documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
 
-On the WSL machine hosting the demo, open Ubuntu after a reboot and run `python3 scripts/start_public.py` from the project folder. The script starts the services and updates GitHub Pages if the tunnel address has changed. It uses your GitHub CLI login, Git credential helper or `GH_TOKEN` to set the Actions variable and run the workflow. It prints the site address when the change is live.
+To switch the public demo to your WSL machine, run `python3 scripts/start_public.py` from the project folder. The script starts the services and updates GitHub Pages if the tunnel address has changed. It uses your GitHub CLI login, Git credential helper or `GH_TOKEN` to set the Actions variable and run the workflow. It prints the site address when the change is live.
 
 For a new deployment with a fixed hostname, set up the connection once.
 

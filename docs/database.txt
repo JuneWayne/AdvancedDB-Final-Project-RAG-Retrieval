@@ -8,6 +8,7 @@ src/database.py
 
 FUNCTIONS
 connect(collection)
+create_collection_tables(connection)
 vector_literal(vector)
 insert_page(connection, page, dataset_revision, method, encoder)
 import_metadata(connection, metadata_dir)

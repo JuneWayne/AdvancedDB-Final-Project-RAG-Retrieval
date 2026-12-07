@@ -20,7 +20,7 @@ def prepare_trace(connection):
     # Allow only one snapshot builder per collection at a time.
     connection.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema() || '/ivf-trace'))")
     # Keep embedding rows stable while reading their physical locations.
-    connection.execute("LOCK TABLE passage_embeddings IN SHARE MODE")
+    connection.execute("LOCK TABLE embeddings IN SHARE MODE")
     # Read the index identity and its size in PostgreSQL blocks.
     index_file = connection.execute("""
         SELECT pg_relation_filenode('passage_cosine_index') AS file_id,
@@ -33,7 +33,7 @@ def prepare_trace(connection):
             cluster_id integer PRIMARY KEY, center vector(768) NOT NULL, index_file oid NOT NULL
         );
         CREATE TABLE IF NOT EXISTS ivf_trace_members (
-            passage_id uuid PRIMARY KEY REFERENCES passage_embeddings, cluster_id integer NOT NULL
+            passage_id uuid PRIMARY KEY REFERENCES chunks, cluster_id integer NOT NULL
                 REFERENCES ivf_trace_centers
         )""")
     # A matching file ID means the snapshot belongs to this index build.
@@ -96,7 +96,7 @@ def prepare_trace(connection):
     locations = {
         row["location"]: row["passage_id"]
         for row in connection.execute(
-            "SELECT ctid::text AS location, passage_id FROM passage_embeddings"
+            "SELECT ctid::text AS location, chunk_id AS passage_id FROM embeddings"
         )
     }
     members = []

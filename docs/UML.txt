@@ -32,6 +32,7 @@ module src/database.py {
   SCHEMA_FILE
 
   connect(collection)
+  create_collection_tables(connection)
   vector_literal(vector)
   insert_page(connection, page, dataset_revision, method, encoder)
   import_metadata(connection, metadata_dir)
@@ -189,7 +190,7 @@ module src/archive.py {
   fetch_sources(directory)
   page_batches(path)
   encode_batch(batch, encoder)
-  copy_rows(connection, table, rows)
+  copy_rows(connection, table, rows, columns=())
   load_sources(connection, directory)
   fingerprint()
   load_vectors(connection, batch, spans, vectors)

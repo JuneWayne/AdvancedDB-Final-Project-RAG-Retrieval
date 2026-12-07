@@ -10,7 +10,7 @@ FUNCTIONS
 fetch_sources(directory)
 page_batches(path)
 encode_batch(batch, encoder)
-copy_rows(connection, table, rows)
+copy_rows(connection, table, rows, columns=())
 load_sources(connection, directory)
 fingerprint()
 load_vectors(connection, batch, spans, vectors)

@@ -1,6 +1,11 @@
 # Patrol report database
 
-We store each OCR page in PostgreSQL and split its text into passages. Each vector has a `passage_id` and each passage has a `page_id`. When we find a match, those two IDs take us from the vector back to the words on the page. [Search methods](methods.md)
+One document is one OCR page transcription. The archive has 52,886 documents from 301 distinct PDF filenames and 410,219 chunks. Each chunk has one embedding. Search joins `embeddings` to `chunks` by `chunk_id` and then joins `chunks` to `documents` by `doc_id` to cite the page. [Search methods](methods.md)
+
+```sql
+SELECT (SELECT count(*) FROM patrol_archive.documents) AS documents,
+       (SELECT count(*) FROM patrol_archive.chunks) AS chunks;
+```
 
 Some PDFs have more than one OCR copy of a page. We keep each copy under its own `source_occurrence`. The `archive_sources` table records the source line and each null character’s position. PostgreSQL stores U+FFFD in its place and the original download keeps the bytes.
 
@@ -12,14 +17,14 @@ The diagram uses `PK` for a primary key and `FK` for a foreign key. When several
 
 ```mermaid
 erDiagram
-    report_pages ||--o{ passages : contains
-    passages ||--|| passage_embeddings : embeds
-    passages ||--o{ keyword_postings : contains
-    report_pages ||--o| page_signals : describes
-    report_pages ||--o{ patrol_period_candidates : supports
-    report_pages ||--o{ event_candidates : mentions
-    report_pages ||--o{ evidence_spans : supplies
-    evaluation_questions ||--|{ evidence_spans : expects
+    documents ||--o{ chunks : contains
+    chunks ||--|| embeddings : embeds
+    chunks ||--o{ keyword_postings : contains
+    documents ||--o| page_signals : describes
+    documents ||--o{ patrol_period_candidates : supports
+    documents ||--o{ event_candidates : mentions
+    documents ||--o{ evidence_spans : supplies
+    eval_questions ||--|{ evidence_spans : expects
 
     collection_settings {
         text dataset_revision
@@ -30,8 +35,10 @@ erDiagram
         text source_fingerprint
     }
 
-    report_pages {
-        uuid page_id PK
+    documents {
+        uuid doc_id PK
+        text title
+        timestamptz ingested_at
         text hull_number
         text boat_name
         text pdf_filename
@@ -41,23 +48,25 @@ erDiagram
         text original_ocr_text
         text ocr_model_name
         integer ocr_character_count
-        text source_description
+        text source
     }
 
-    passages {
-        uuid passage_id PK
-        uuid page_id FK
-        integer position_on_page
+    chunks {
+        uuid chunk_id PK
+        uuid doc_id FK
+        integer ordinal
         integer start_character
         integer end_character_exclusive
-        text passage_text
-        integer token_count
+        text text
+        integer n_tokens
         integer word_count
     }
 
-    passage_embeddings {
-        uuid passage_id PK, FK
-        vector embedding
+    embeddings {
+        uuid chunk_id PK, FK
+        text model PK
+        integer dim
+        vector vector
     }
 
     keyword_postings {
@@ -90,10 +99,11 @@ erDiagram
         float extraction_confidence
     }
 
-    evaluation_questions {
-        text question_id PK
-        text question_text
-        text author_name
+    eval_questions {
+        text q_id PK
+        text question
+        text author
+        uuid[] relevant_doc_ids
         text question_set
     }
 
@@ -109,7 +119,9 @@ erDiagram
 
 We give each collection its own PostgreSQL schema. We save the dataset revision, source fingerprint, passage settings and model revision so we can rebuild the same index. The page ID uses the dataset revision, hull number, PDF, part and page number. In the full archive, a repeated copy also gets an occurrence number. The passage ID adds the passage settings and its position on that page.
 
-We mark evidence in the original OCR using character positions. Both the passage and the label start counting at zero and stop just before the end position. For example, we can mark two lines on page 24 separately even if both appear in the same passage.
+New documents record their import time in `ingested_at`. Older documents have no recorded import time. The database keeps their timestamps empty.
+
+Each evaluation question lists the distinct document IDs from its labeled evidence. We mark evidence in the original OCR using character positions. Both the passage and the label start counting at zero and stop just before the end position. For example, we can mark two lines on page 24 separately even if both appear in the same passage.
 
 We keep patrol dates as the OCR recorded them. An event from the publisher gives us a place to look. To cite it, we read the page that describes it. [Dataset schema](https://huggingface.co/datasets/wfzimmerman/us-submarine-war-patrol-reports/blob/main/SCHEMA.md)
 
@@ -117,8 +129,8 @@ We keep patrol dates as the OCR recorded them. An event from the publisher gives
 
 | Lookup | How we use it |
 |---|---|
-| Hull and page | The B-tree on `report_pages(hull_number, pdf_filename, report_part, page_number)` helps us find S-11 or go to a page in its report. The unique B-tree on `passages(page_id, position_on_page)` keeps that page’s passages in order. |
-| Similar passages | Each collection uses one model revision and one set of passage settings. We build the IVFFlat index with `vector_cosine_ops`. We use `ivfflat.probes` to set how many lists to search and `embedding <=> query_vector` to sort by cosine distance. |
+| Hull and page | The B-tree on `documents(hull_number, pdf_filename, report_part, page_number)` helps us find S-11 or go to a page in its report. The unique B-tree on `chunks(doc_id, ordinal)` keeps that page’s passages in order. |
+| Similar passages | Each collection uses one model revision and one set of passage settings. We build the IVFFlat index with `vector_cosine_ops`. We use `ivfflat.probes` to set how many lists to search and `vector <=> query_vector` to sort by cosine distance. |
 | Exact reference | We scan every eligible vector under the same filters for comparison. We can check both query plans with `EXPLAIN ANALYZE`. |
 | Keyword matches | We store each word and its count under `(word, passage_id)`. For example, a lookup for `balboa` tells us which passages mention the port and how often. BM25 also uses the passage length, average length, total passage count and number of passages that contain the word. |
 

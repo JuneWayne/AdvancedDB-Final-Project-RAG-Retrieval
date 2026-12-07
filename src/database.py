@@ -41,7 +41,26 @@ def connect(collection):
     schema = "patrol_" + collection
     # Resolve collection tables first and pgvector operators in the shared public schema.
     connection.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
+    # Earlier exports store the OCR pages in a table. New collections use that name for a view.
+    legacy = """SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = %s AND c.relname = 'report_pages' AND c.relkind = 'r'"""
+    if connection.execute(legacy, (schema,)).fetchone():
+        try:
+            connection.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (schema,))
+            # A concurrent startup can finish the migration while this connection waits.
+            if connection.execute(legacy, (schema,)).fetchone():
+                connection.execute(SCHEMA_FILE.with_name("migrate_tables.sql").read_text())
+                connection.execute(SCHEMA_FILE.with_name("search_views.sql").read_text())
+            connection.commit()
+        except Exception:
+            connection.close()
+            raise
     return connection, schema
+
+
+def create_collection_tables(connection):
+    connection.execute(SCHEMA_FILE.read_text())
+    connection.execute(SCHEMA_FILE.with_name("search_views.sql").read_text())
 
 
 def vector_literal(vector):
@@ -56,9 +75,9 @@ def insert_page(connection, page, dataset_revision, method, encoder):
     text = page["ocr_text"]
     # Store the whole OCR page before splitting it into passages.
     connection.execute(
-        """INSERT INTO report_pages (page_id, hull_number, pdf_filename, report_part,
+        """INSERT INTO documents (doc_id, hull_number, pdf_filename, report_part,
                page_number, boat_name, original_ocr_text, ocr_model_name, ocr_character_count,
-               source_description) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+               source) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (
             page_id,
             *page_key,
@@ -87,9 +106,9 @@ def insert_page(connection, page, dataset_revision, method, encoder):
         ):
             row, postings = passage_rows(page_id, method, position, start, end, token_count, text)
             # Insert the passage before writing rows that reference its ID.
-            cursor.execute("INSERT INTO passages VALUES (%s,%s,%s,%s,%s,%s,%s,%s)", row)
+            cursor.execute("INSERT INTO chunks VALUES (%s,%s,%s,%s,%s,%s,%s,%s)", row)
             cursor.execute(
-                "INSERT INTO passage_embeddings VALUES (%s, %s::vector)",
+                "INSERT INTO embeddings (chunk_id, vector) VALUES (%s, %s::vector)",
                 (row[0], vector_literal(vector)),
             )
             # Write one posting per distinct word for BM25.
@@ -196,7 +215,7 @@ def build_collection(connection, schema, args):
 
     connection.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
     # Create the tables before importing any pages.
-    connection.execute(SCHEMA_FILE.read_text())
+    create_collection_tables(connection)
     connection.execute("INSERT INTO collection_settings VALUES (%s,%s,%s,%s,%s,%s)", settings)
     # Reuse one encoder across the collection.
     encoder = PassageEncoder()
@@ -222,14 +241,14 @@ def build_collection(connection, schema, args):
     # Measure index construction separately from OCR import and encoding.
     started = perf_counter()
     connection.execute(
-        sql.SQL("""CREATE INDEX passage_cosine_index ON passage_embeddings
-                               USING ivfflat (embedding vector_cosine_ops) WITH (lists={})""").format(
+        sql.SQL("""CREATE INDEX passage_cosine_index ON embeddings
+                               USING ivfflat (vector vector_cosine_ops) WITH (lists={})""").format(
             sql.Literal(args.lists)
         )
     )
     build_seconds = perf_counter() - started
     # Refresh planner statistics after the bulk insert and index build.
-    connection.execute("ANALYZE passage_embeddings")
+    connection.execute("ANALYZE embeddings")
     return (
         f"Indexed {passage_count} passages in {schema}. IVFFlat built in {build_seconds:.3f} seconds."
     )

@@ -14,7 +14,7 @@ from urllib.request import urlopen
 import numpy as np
 from psycopg import sql
 
-from database import SCHEMA_FILE, SOURCE_REVISION, connect
+from database import SOURCE_REVISION, connect, create_collection_tables
 from passages import (
     EMBEDDING_MODEL,
     EMBEDDING_REVISION,
@@ -113,10 +113,11 @@ def encode_batch(batch, encoder):
     return np.asarray(spans, dtype=np.int64).reshape(-1, 6), vectors
 
 
-def copy_rows(connection, table, rows):
+def copy_rows(connection, table, rows, columns=()):
     # Stream rows through PostgreSQL COPY to avoid one SQL command per row.
+    fields = sql.SQL("({})").format(sql.SQL(", ").join(map(sql.Identifier, columns))) if columns else sql.SQL("")
     with connection.cursor().copy(
-        sql.SQL("COPY {} FROM STDIN").format(sql.Identifier(table))
+        sql.SQL("COPY {}{} FROM STDIN").format(sql.Identifier(table), fields)
     ) as writer:
         for row in rows:
             writer.write_row(row)
@@ -124,13 +125,13 @@ def copy_rows(connection, table, rows):
 
 def load_sources(connection, directory):
     connection.execute("CREATE SCHEMA patrol_archive")
-    connection.execute(SCHEMA_FILE.read_text())
+    create_collection_tables(connection)
     # Keep the vector bytes in the table row for scans across all embeddings.
-    connection.execute("ALTER TABLE passage_embeddings ALTER COLUMN embedding SET STORAGE PLAIN")
+    connection.execute("ALTER TABLE embeddings ALTER COLUMN vector SET STORAGE PLAIN")
     # Track source positions, publisher records and import progress alongside the searchable tables.
     connection.execute("""
         CREATE TABLE archive_sources (
-            source_row integer PRIMARY KEY, page_id uuid UNIQUE REFERENCES report_pages,
+            source_row integer PRIMARY KEY, page_id uuid UNIQUE REFERENCES documents,
             null_offsets integer[] NOT NULL
         );
         CREATE TABLE publisher_records (
@@ -164,7 +165,10 @@ def load_sources(connection, directory):
             offsets = [i for i, c in enumerate(text) if c == "\x00"] if "\x00" in text else []
             # Keep null positions tied to the original JSONL line and its page ID.
             provenance.append((line, page_id, offsets))
-        copy_rows(connection, "report_pages", pages)
+        copy_rows(connection, "documents", pages, (
+            "doc_id", "hull_number", "boat_name", "pdf_filename", "report_part", "page_number",
+            "original_ocr_text", "ocr_model_name", "ocr_character_count", "source", "source_occurrence",
+        ))
         # Insert the provenance rows after the page IDs they reference.
         copy_rows(connection, "archive_sources", provenance)
     for name in FILES:
@@ -231,9 +235,9 @@ def load_vectors(connection, batch, spans, vectors):
         postings.extend(word_postings)
         # Prefix the vector bytes with the dimension 768 and a reserved zero word.
         embeddings.append((row[0], b"\x03\x00\x00\x00" + vector_bytes[vector_index].tobytes()))
-    copy_rows(connection, "passages", passages)
+    copy_rows(connection, "chunks", passages)
     copy_rows(connection, "keyword_postings", postings)
-    with connection.cursor().copy("COPY passage_embeddings FROM STDIN (FORMAT BINARY)") as writer:
+    with connection.cursor().copy("COPY embeddings (chunk_id, vector) FROM STDIN (FORMAT BINARY)") as writer:
         # Send the prepared vector bytes directly through the binary COPY writer.
         writer.set_types(["uuid", "bytea"])
         for row in embeddings:
@@ -258,12 +262,12 @@ def finish_index(connection):
     started = perf_counter()
     # Train the cosine index after the complete set of vectors is available.
     connection.execute(
-        sql.SQL("""CREATE INDEX passage_cosine_index ON passage_embeddings
-        USING ivfflat (embedding vector_cosine_ops) WITH (lists={})""").format(sql.Literal(LIST_COUNT))
+        sql.SQL("""CREATE INDEX passage_cosine_index ON embeddings
+        USING ivfflat (vector vector_cosine_ops) WITH (lists={})""").format(sql.Literal(LIST_COUNT))
     )
     build_seconds = perf_counter() - started
     # Update the planner's estimates for each table used by retrieval.
-    for name in ("report_pages", "passages", "passage_embeddings", "keyword_postings"):
+    for name in ("documents", "chunks", "embeddings", "keyword_postings"):
         connection.execute(sql.SQL("ANALYZE {}").format(sql.Identifier(name)))
     # Record the completed build settings in the same transaction as the index.
     connection.execute(

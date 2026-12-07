@@ -14,9 +14,9 @@ from retrieval import retrieve, vector_search
 def save_question(connection, question):
     # Reuse the question ID when a reader revises a question or its labels.
     connection.execute(
-        """INSERT INTO evaluation_questions VALUES (%s,%s,%s,%s)
-           ON CONFLICT (question_id) DO UPDATE SET question_text=excluded.question_text,
-           author_name=excluded.author_name, question_set=excluded.question_set""",
+        """INSERT INTO eval_questions (q_id,question,author,question_set) VALUES (%s,%s,%s,%s)
+           ON CONFLICT (q_id) DO UPDATE SET question=excluded.question,
+           author=excluded.author, question_set=excluded.question_set""",
         (
             question["question_id"],
             question["question_text"],
