@@ -180,7 +180,7 @@ async function answerWhenReady() {
         await activeAnswer.started;
         await rendered;
         if (revision !== currentRevision) return;
-        get("step").textContent = "Qwen 7B is reading the retrieved passages…";
+        get("step").textContent = "Qwen2.5-7B-Instruct is reading the retrieved passages…";
         while (revision === currentRevision) {
             const job = await readJson(api + "/api/search/" + encodeURIComponent(id));
             if (revision !== currentRevision) return;
@@ -255,7 +255,7 @@ async function runQuery(question, revision) {
                 readyPreview = {id:submission.id, revision, rendered};
                 answerWhenReady();
             }
-            if (job.stage === "encoding") get("step").textContent = "Encoding the question with EmbeddingGemma 2…";
+            if (job.stage === "encoding") get("step").textContent = "Encoding the question with google/embeddinggemma-2…";
             if (job.stage === "searching") {
                 get("step").textContent = "Searching IVFFlat lists and scoring cosine similarity in parallel…";
                 if (get("results").hidden) drawMap(map, job.query_xy);
@@ -265,7 +265,7 @@ async function runQuery(question, revision) {
                 if (!current()) return;
                 const original = [...job.trace.documents].sort((a,b) => (a.cosine_rank || 0) - (b.cosine_rank || 0));
                 renderDocuments(original);
-                get("step").textContent = "Reranking passages with BGE…";
+                get("step").textContent = "Reranking passages with BAAI/bge-reranker-base…";
                 displayed = true;
                 await delay(180);
             }
