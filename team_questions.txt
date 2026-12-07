@@ -1,0 +1,329 @@
+question_id:    t-01
+question_text:  What news did Gudgeon's radioman receive on 7 December 1941 while the boat was rigging for a dive?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-211
+pdf_filename:   SS-211_GUDGEON_Part1.pdf
+report_part:    1
+page_number:    99
+source_occurrence: 1        (这页数据集里有两份 OCR，用第 1 份)
+quote:          Pearl Harbor under attack.
+answer:         Pearl Harbor was under attack.
+difficulty:     easy
+type:           命令和通讯 / 手写页 / 1941
+
+question_id:    t-02
+question_text:  What orders did Spearfish decode on the night of 28 April 1942?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-190
+pdf_filename:   SS-190_SPEARFISH.pdf
+report_part:    1
+page_number:    71
+quote:          Corregidor on May 3, to pick up passengers and proceed Fremantle.
+answer:         CommSubAF 60 ordered her to operate near Corregidor on May 3, pick up passengers and proceed to Fremantle.
+difficulty:     easy
+type:           命令和通讯 / 1942
+
+question_id:    t-03
+question_text:  How many passengers did Spearfish take aboard off Corregidor in May 1942?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-190
+pdf_filename:   SS-190_SPEARFISH.pdf
+report_part:    1
+page_number:    73
+quote:          Received following 27 passengers with baggage, files, mail and miscellaneous gear:
+answer:         27 passengers.
+difficulty:     easy
+type:           数字 / 1942
+
+question_id:    t-04
+question_text:  What valuables did Trout carry away from Manila Bay before Corregidor surrendered?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-202
+pdf_filename:   SS-202_TROUT.pdf
+report_part:    1
+page_number:    3
+quote:          brought out a vast amount of gold, silver and securities belonging to the Philippine Commonwealth
+answer:         Gold, silver and securities belonging to the Philippine Commonwealth (and to banks, mines and residents).
+difficulty:     medium
+type:           人和救援（撤离物资）/ 1942
+
+question_id:    t-05
+question_text:  According to the May 1942 summary of submarine relief missions to the Philippines, how many people did the submarines evacuate in total?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-202
+pdf_filename:   SS-202_TROUT.pdf
+report_part:    1
+page_number:    235
+quote:          Total 222
+answer:         222 (43 naval officers, 20 army officers, 101 navy enlisted, 24 army enlisted, 12 nurses, 22 civilians).
+difficulty:     hard
+type:           数字 / 表格页 / 不写船名 / 1942
+
+question_id:    t-06
+question_text:  Which pharmacist's mate on Seadragon realized that a seaman had appendicitis during her fourth war patrol?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-194
+pdf_filename:   SS-194_SEADRAGON_Part1.pdf
+report_part:    1
+page_number:    5
+quote:          Wheeler B, Lipes recognized the symptoms of appendicitis
+answer:         Pharmacist's Mate First Class Wheeler B. Lipes.
+difficulty:     medium
+type:           人和救援 / 1942
+
+question_id:    t-07
+question_text:  When did Silversides get back to the submarine base at Pearl Harbor at the end of her second war patrol?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-236
+pdf_filename:   SS-236_SILVERSIDES_Part1.pdf
+report_part:    1
+page_number:    29
+quote:          8 Sept.\n1000 W.W. Returned Submarine Base, Pearl Harbor, T.H.
+                (\n 是原文里的换行，脚本里要保留)
+answer:         8 September (1942) at 1000.
+difficulty:     medium
+type:           时间 / 1942
+
+question_id:    t-08
+question_text:  According to a crewman's handwritten diary, how many depth charges did a Japanese Q-ship drop on his submarine?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-211
+pdf_filename:   SS-211_GUDGEON_Part1.pdf
+report_part:    1
+page_number:    144
+source_occurrence: 1        (这页数据集里有两份 OCR，用第 1 份)
+quote:          is 22.) - All I can say
+answer:         22 depth charges (Gudgeon).
+difficulty:     hard
+type:           数字 / 损伤 / 手写页 / 不写船名 / 1942
+
+question_id:    t-09
+question_text:  Why did Wahoo come to the surface at 1315 while the crippled ship and the tanker moved away?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-238
+pdf_filename:   SS-238_WAHOO.pdf
+report_part:    1
+page_number:    58
+quote:          we surfaced to charge batteries and destroy the estimated twenty troop boats now
+answer:         To charge her batteries and destroy the roughly twenty troop boats in the water.
+difficulty:     medium
+type:           原因 / 1943
+
+question_id:    t-10
+question_text:  When did Harder leave Pearl Harbor for Midway in company with Searaven?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-257
+pdf_filename:   SS-257_HARDER.pdf
+report_part:    1
+page_number:    19
+quote:          June 7th\n1330 (WW) Departed Pearl Harbor enroute to Midway in company with USS SEARAVEN
+                (\n 是原文里的换行，脚本里要保留)
+answer:         June 7th (1943) at 1330.
+difficulty:     easy
+type:           时间 / 1943
+
+question_id:    t-11
+question_text:  According to the Submarine Squadron Fourteen endorsement, how many of Tinosa's torpedoes struck the unescorted tanker without sinking her?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-283
+pdf_filename:   SS-283_TINOSA_Part1.pdf
+report_part:    1
+page_number:    70
+quote:          serving thirteen of them hit the target, and still fail to sink
+answer:         Thirteen (of fifteen fired).
+difficulty:     medium
+type:           数字 / 换说法 hit→struck / 1943
+
+question_id:    t-12
+question_text:  Where did the enemy shell hit Bowfin during her second war patrol?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-287
+pdf_filename:   SS-287_BOWFIN_Part1.pdf
+report_part:    1
+page_number:    100
+quote:          One hit by a shell at frame 70 stbd.
+answer:         At frame 70 starboard; it went through a limber hole and exploded inside the superstructure.
+difficulty:     easy
+type:           损伤和故障 / 1943
+
+question_id:    t-13
+question_text:  Which aviator did Tang pick up at 1325 during her lifeguard duty off Truk?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-306
+pdf_filename:   SS-306_TANG.pdf
+report_part:    1
+page_number:    55
+quote:          1325 Recovered Lieutenant H.E. HILL, USNR
+answer:         Lieutenant H.E. Hill, USNR (not P.E. Hill, AR2C, who was picked up earlier).
+difficulty:     medium
+type:           人和救援 / 同页有两个 HILL，容易答错 / 1944
+
+question_id:    t-14
+question_text:  Who came alongside Crevalle in the first banca on 11 May 1944?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-291
+pdf_filename:   SS-291_CREVALLE_Part2.pdf
+report_part:    2
+page_number:    171
+quote:          First banca with Lt. Col. SALVADOR ABCEDE came along-
+answer:         Lt. Col. Salvador Abcede.
+difficulty:     easy
+type:           人和救援 / 1944
+
+question_id:    t-15
+question_text:  Where did Crevalle take the passengers she evacuated from Negros Island in May 1944?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-291
+pdf_filename:   SS-291_CREVALLE_Part2.pdf
+report_part:    2
+page_number:    162
+quote:          DARWIN, AUSTRALIA.
+answer:         Darwin, Australia.
+difficulty:     easy
+type:           地点 / 索引卡片页 / 1944
+
+question_id:    t-16
+question_text:  When did Parche reach Midway at the end of her first war patrol?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-384
+pdf_filename:   SS-384_PARCHE.pdf
+report_part:    1
+page_number:    48
+quote:          Arrived MIDWAY from First War Patrol on May 23, 1944.
+answer:         May 23, 1944.
+difficulty:     medium
+type:           时间 / 1944
+
+question_id:    t-17
+question_text:  Where was Pampanito patrolling when her lookouts spotted a lifeboat and debris on 15 September 1944?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-383
+pdf_filename:   SS-383_PAMPANITO.pdf
+report_part:    1
+page_number:    184
+quote:          HAINAN ISLAND in the South China Sea, at Latitude 18° 42' N.,
+answer:         East of Hainan Island in the South China Sea, at 18°42'N, 114°00'E.
+difficulty:     easy
+type:           地点 / 1944
+
+question_id:    t-18
+question_text:  What did Queenfish set out to do after receiving ComSubPac message 151829 on 16 September 1944?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-393
+pdf_filename:   SS-393_QUEENFISH.pdf
+report_part:    1
+page_number:    28
+quote:          ceeded to area to conduct search for survivors from sunken
+answer:         Search for survivors from the sunken transports (course 257°T at 17 knots).
+difficulty:     easy
+type:           命令和通讯 / 1944
+
+question_id:    t-19
+question_text:  What did Sealion's commander blame for his first torpedo hits doing so little damage to the battleships on 21 November 1944?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-315
+pdf_filename:   SS-315_SEALION.pdf
+report_part:    1
+page_number:    124
+quote:          I feel that in setting depth at 8 feet in order to
+answer:         Setting torpedo depth at 8 feet so they could also hit an overlapping destroyer, so the hits only dented the armor belt.
+difficulty:     medium
+type:           原因 / 1944
+
+question_id:    t-20
+question_text:  According to a Presidential Unit Citation, how many torpedoes hit the large Japanese aircraft carrier that a U.S. submarine chased for hours and sank?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-311
+pdf_filename:   SS-311_ARCHERFISH.pdf
+report_part:    1
+page_number:    7
+quote:          at a large Japanese aircraft carrier with all six of
+answer:         All six (Archerfish, carrier Shinano).
+difficulty:     hard
+type:           数字 / 不写船名 / 1944
+
+question_id:    t-21
+question_text:  Which officer commanded the three-submarine attack group that left Guam on 10 January 1945?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-310
+pdf_filename:   SS-310_BATFISH_Part1.pdf
+report_part:    1
+page_number:    11
+quote:          known as Joe's Jugheads, Commander J. F. Enright, commanding officer
+answer:         Commander J. F. Enright, CO of Archerfish (group called Joe's Jugheads: Batfish, Archerfish, Blackfish).
+difficulty:     hard
+type:           人和救援 / 不写船名 / 1945
+
+question_id:    t-22
+question_text:  What target did Batfish torpedo at 2202 on 11 February 1945?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-310
+pdf_filename:   SS-310_BATFISH_Part1.pdf
+report_part:    1
+page_number:    12
+quote:          At 2202 Commander Fyfe fired torpedoes on the enemy submarine
+answer:         A surfaced enemy (Japanese) submarine, which blew apart 50 seconds later.
+difficulty:     easy
+type:           击沉或攻击 / 1945
+
+question_id:    t-23
+question_text:  What ship did Tirante sink in her first torpedo attack on 25 March 1945?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-420
+pdf_filename:   SS-420_TIRANTE.pdf
+report_part:    1
+page_number:    25
+quote:          Ship Sunk KIYOTADA MARU type, 3,080 ton AK
+answer:         A KIYOTADA MARU-type 3,080-ton cargo ship (AK).
+difficulty:     easy
+type:           击沉或攻击 / 表格页 / 1945
+
+question_id:    t-24
+question_text:  What casualty did Tirante have when she dived for a plane at 0231 on 27 March 1945?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-420
+pdf_filename:   SS-420_TIRANTE.pdf
+report_part:    1
+page_number:    6
+quote:          0231 Dived for a plane. Flooded main induction (personnel
+answer:         Her main induction flooded (a personnel casualty) and took in about six tons of water.
+difficulty:     easy
+type:           损伤和故障 / 1945
+
+question_id:    t-25
+question_text:  How many new sampans did Barb destroy when she shelled Shibetoro on 26 July 1945?
+author_name:    Trevor Xu
+question_set:   team
+hull_number:    SS-220
+pdf_filename:   SS-220_BARB_Part1.pdf
+report_part:    1
+page_number:    10
+quote:          destroying 16 building cradles and 35 brand new sampans.
+answer:         35 new sampans (plus 16 building cradles).
+difficulty:     easy
+type:           数字 / OCR 把 BARB 识别成 BARD / 1945
+
