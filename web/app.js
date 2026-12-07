@@ -147,6 +147,11 @@ let burstStart = 0;
 let pendingPreview;
 let previewRunning = false;
 let mapPromise;
+let answerTimer;
+let wantsAnswer = false;
+let readyPreview;
+let activeAnswer;
+const answerPauseMs = 750;
 
 function loadMap() {
     if (!mapPromise) mapPromise = Promise.resolve().then(() => readJson(window.patrolApiBase() + "/api/index-map")).catch(error => {
@@ -156,94 +161,34 @@ function loadMap() {
     return mapPromise;
 }
 
-function resetSearch(question, editing = false) {
-    currentRevision++;
-    clearTimeout(previewTimer);
-    pendingPreview = undefined;
-    button.disabled = false;
-    progress.hidden = !question;
-    progress.open = Boolean(question);
-    get("response").hidden = true;
-    if (!editing || !question) {
-        previewSession++;
-        lastInput = question;
+function cancelPendingAnswer() {
+    clearTimeout(answerTimer);
+    wantsAnswer = false;
+    readyPreview = undefined;
+    if (activeAnswer) {
+        const old = activeAnswer;
+        activeAnswer = undefined;
+        // Cancel after promotion is acknowledged, even if the edit beat the POST response.
+        old.started.then(() => fetch(old.url, {method:"DELETE"})).catch(() => {});
     }
-    // Keep the last labeled scores readable while the next edit is being processed.
-    if (editing && question) return currentRevision;
-    get("results").hidden = true;
-    get("formula").textContent = formula;
-    for (const id of ["step", "map", "scores", "cluster-summary", "cosine-summary", "answer", "documents"])
-        get(id).replaceChildren();
-    return currentRevision;
 }
 
-async function runQuery(question, revision, preview) {
-    const session = previewSession;
-    // Previews run in order. Keep showing each labeled calculation during further edits.
-    const current = () => preview ? session === previewSession : revision === currentRevision;
-    let lastStep = performance.now();
-    async function step(message) {
-        if (!preview) await delay(Math.max(0, 480 - (performance.now() - lastStep)));
-        if (current()) get("step").textContent = message;
-        lastStep = performance.now();
-    }
+async function answerWhenReady() {
+    if (!wantsAnswer || activeAnswer || !readyPreview || readyPreview.revision !== currentRevision) return;
+    const {id, revision, rendered} = readyPreview;
+    const api = window.patrolApiBase();
+    const url = api + "/api/answer/" + encodeURIComponent(id);
+    activeAnswer = {url, started:readJson(url, {method:"POST"})};
+    button.disabled = true;
     try {
-        const api = window.patrolApiBase();
-        const [map, submission] = await Promise.all([
-            loadMap(),
-            readJson(api + (preview ? "/api/preview" : "/api/search"), {
-                method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question})
-            })
-        ]);
-        if (current() && get("results").hidden) {
-            drawMap(map, null);
-            get("cluster-summary").textContent = "Each dot is a passage. Diamonds mark the cluster centers. The map projects 768 dimensions into two.";
-        }
-        let encoded = false, projected = false, displayed = false, reranked = false;
-        for (;;) {
-            const job = await readJson(api + "/api/search/" + encodeURIComponent(submission.id));
-            if (!current()) {
-                // Drain this request before sending the latest edit.
-                if (!preview || job.stage === "ready" || job.stage === "error") return;
-                await delay(180);
-                continue;
-            }
+        await activeAnswer.started;
+        await rendered;
+        if (revision !== currentRevision) return;
+        get("step").textContent = "Qwen 7B is reading the retrieved passages…";
+        while (revision === currentRevision) {
+            const job = await readJson(api + "/api/search/" + encodeURIComponent(id));
+            if (revision !== currentRevision) return;
             if (job.stage === "error") throw new Error(job.error);
-            if (job.stage === "queued") {
-                get("step").textContent = "Waiting for the search engine…";
-            } else if (!encoded) {
-                await step("Encoding the question with EmbeddingGemma 2…");
-                encoded = true;
-            }
-            if (!current()) continue;
-            if (job.query_xy && !projected) {
-                await step("Searching IVFFlat lists and scoring cosine similarity in parallel…");
-                if (!current()) continue;
-                if (get("results").hidden) drawMap(map, job.query_xy);
-                projected = true;
-            }
-            if (job.trace && !displayed) {
-                const trace = job.trace;
-                renderCalculation(question, trace);
-                await showTrace(trace, map, job.query_xy, current, preview ? 120 : 340);
-                if (!current()) continue;
-                // A quick rerank can finish between polls. Recover the original cosine order for display.
-                const original = [...trace.documents].sort((a,b) => (a.cosine_rank || 0) - (b.cosine_rank || 0));
-                renderDocuments(original);
-                await step("Reranking the five pages with BGE…");
-                displayed = true;
-                if (preview && job.stage === "ready") await delay(180);
-            }
-            if (!current()) continue;
-            if (!reranked && ["ready", "answering", "done"].includes(job.stage)) {
-                renderDocuments(job.trace.documents, true);
-                reranked = true;
-                if (!preview) await step("Qwen 7B is reading the retrieved passages…");
-                else if (revision === currentRevision) await step("Live scores and ranks updated.");
-                else get("step").textContent = "Updating scores…";
-            }
-            if (!current()) continue;
-            if (job.stage === "ready") return;
             if (job.stage === "done") {
                 const citations = job.citations.map(c => "[" + c.number + "] " + c.pdf + ", page " + c.page);
                 get("answer").textContent = [job.answer, ...citations].join("\n");
@@ -252,12 +197,96 @@ async function runQuery(question, revision, preview) {
                 progress.open = false;
                 return;
             }
-            await delay(preview ? 180 : 360);
+            await delay(350);
         }
     } catch (error) {
-        if (current()) get("step").textContent = error instanceof TypeError ? "Cannot reach the Docker search server." : error.message;
+        if (revision === currentRevision) {
+            activeAnswer = undefined;
+            readyPreview = undefined;
+            wantsAnswer = false;
+            button.disabled = false;
+            get("step").textContent = error.message;
+        }
+    }
+}
+
+function requestAnswer() {
+    clearTimeout(answerTimer);
+    wantsAnswer = true;
+    answerWhenReady();
+}
+
+function resetSearch(question) {
+    cancelPendingAnswer();
+    currentRevision++;
+    clearTimeout(previewTimer);
+    pendingPreview = undefined;
+    button.disabled = false;
+    progress.hidden = !question;
+    progress.open = Boolean(question);
+    get("response").hidden = true;
+    if (question) return currentRevision;
+    previewSession++;
+    get("results").hidden = true;
+    get("formula").textContent = formula;
+    for (const id of ["step", "map", "scores", "cluster-summary", "cosine-summary", "answer", "documents"])
+        get(id).replaceChildren();
+    return currentRevision;
+}
+
+async function runQuery(question, revision) {
+    const session = previewSession;
+    const current = () => session === previewSession;
+    let finishRendering;
+    const rendered = new Promise(resolve => { finishRendering = resolve; });
+    try {
+        const api = window.patrolApiBase();
+        const [map, submission] = await Promise.all([
+            loadMap(),
+            readJson(api + "/api/preview", {
+                method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question})
+            })
+        ]);
+        if (current() && get("results").hidden) {
+            drawMap(map, null);
+            get("cluster-summary").textContent = "Each dot is a passage. Diamonds mark the cluster centers. The map projects 768 dimensions into two.";
+        }
+        let displayed = false;
+        for (;;) {
+            const job = await readJson(api + "/api/search/" + encodeURIComponent(submission.id));
+            if (!current()) return;
+            if (job.stage === "error") throw new Error(job.error);
+            if (job.stage === "ready" && revision === currentRevision) {
+                readyPreview = {id:submission.id, revision, rendered};
+                answerWhenReady();
+            }
+            if (job.stage === "encoding") get("step").textContent = "Encoding the question with EmbeddingGemma 2…";
+            if (job.stage === "searching") {
+                get("step").textContent = "Searching IVFFlat lists and scoring cosine similarity in parallel…";
+                if (get("results").hidden) drawMap(map, job.query_xy);
+            }
+            if (job.trace && !displayed) {
+                renderCalculation(question, job.trace);
+                await showTrace(job.trace, map, job.query_xy, current, 120);
+                if (!current()) return;
+                const original = [...job.trace.documents].sort((a,b) => (a.cosine_rank || 0) - (b.cosine_rank || 0));
+                renderDocuments(original);
+                get("step").textContent = "Reranking the five pages with BGE…";
+                displayed = true;
+                await delay(180);
+            }
+            if (!current()) return;
+            if (job.stage === "ready") {
+                renderDocuments(job.trace.documents, true);
+                get("step").textContent = revision === currentRevision ? "Live scores and ranks updated." : "Updating scores…";
+                return;
+            }
+            await delay(180);
+        }
+    } catch (error) {
+        if (revision === currentRevision) get("step").textContent = error instanceof TypeError ? "Cannot reach the Docker search server." : error.message;
     } finally {
-        if (current()) button.disabled = false;
+        finishRendering();
     }
 }
 
@@ -268,23 +297,30 @@ async function pumpPreview() {
         while (pendingPreview) {
             const {question, revision} = pendingPreview;
             pendingPreview = undefined;
-            await runQuery(question, revision, true);
+            await runQuery(question, revision);
         }
     } finally {
         previewRunning = false;
     }
 }
 
-function editQuestion() {
+function editQuestion(event) {
     const question = questionInput.value.trim();
-    if (question === lastInput) return;
+    if (question === lastInput) {
+        if (event?.type === "compositionend" && question && !wantsAnswer) {
+            clearTimeout(answerTimer);
+            answerTimer = setTimeout(requestAnswer, answerPauseMs);
+        }
+        return;
+    }
     const firstEdit = !lastInput || !progress.open;
-    const revision = resetSearch(question, true);
+    const revision = resetSearch(question);
     lastInput = question;
     if (!question) {
         burstStart = 0;
         return;
     }
+    if (!event?.isComposing) answerTimer = setTimeout(requestAnswer, answerPauseMs);
     get("step").textContent = "Updating scores…";
     if (firstEdit) {
         // Put the preview in view while keeping the caret in the field.
@@ -306,6 +342,7 @@ function editQuestion() {
 questionInput.addEventListener("focus", () => {
     loadMap().catch(() => {}); // runQuery reports failures when the reader enters a question.
 }, {once:true});
+questionInput.addEventListener("compositionstart", () => clearTimeout(answerTimer));
 questionInput.addEventListener("input", editQuestion);
 questionInput.addEventListener("compositionend", editQuestion);
 window.addEventListener("pageshow", () => { if (questionInput.value) editQuestion(); });
@@ -313,9 +350,11 @@ form.addEventListener("submit", event => {
     event.preventDefault();
     const question = questionInput.value.trim();
     if (!question || button.disabled) return;
-    const revision = resetSearch(question);
-    burstStart = 0;
-    button.disabled = true;
-    get("step").textContent = "Sending your question…";
-    runQuery(question, revision, false);
+    editQuestion();
+    requestAnswer();
+    if (!readyPreview && !previewRunning && !pendingPreview) {
+        clearTimeout(previewTimer);
+        pendingPreview = {question, revision:currentRevision};
+        pumpPreview();
+    }
 });
