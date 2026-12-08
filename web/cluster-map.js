@@ -67,7 +67,7 @@ function drawMap(map, query, searched = [], nearest = [], frame = {}) {
 function showClusterScores(selection) {
     if(!selection)return;
     const scores=new Map(selection.neighbors.map(c=>[c.cluster_id,c.cosine_similarity]));
-    get("cluster-scores").textContent=(selection.confirmed?"Searched":"Nearest")+" by cosine similarity · "+
+    get("cluster-scores").textContent=(selection.confirmed?"Identified clusters: ":"Nearest by cosine similarity · ")+
         selection.selected.map(id=>"Cluster "+id+" ("+number(scores.get(id))+")").join(" · ");
     get("cluster-scores").hidden=false;
 }
