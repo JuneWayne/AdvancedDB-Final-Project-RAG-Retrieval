@@ -5,7 +5,7 @@ window.patrolApiBase = function () {
     if (!configured) {
         // GitHub Pages needs a separate host for the search API.
         if (window.location.hostname.endsWith(".github.io")) {
-            throw new Error("The search server URL is missing.");
+            throw new Error("The search server URL is missing");
         }
         // When Docker serves the page locally, the search API shares its origin.
         return window.location.origin;
@@ -15,7 +15,7 @@ window.patrolApiBase = function () {
     // Accept a bare HTTPS origin so every API route resolves under the same host.
     if (server.protocol !== "https:" || server.username || server.password ||
         server.pathname !== "/" || server.search || server.hash) {
-        throw new Error("The search server needs an HTTPS origin.");
+        throw new Error("The search server needs an HTTPS origin");
     }
     return server.origin;
 };

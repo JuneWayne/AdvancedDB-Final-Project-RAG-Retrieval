@@ -48,7 +48,7 @@ function drawMap(map, query, searched = [], nearest = [], frame = {}) {
         const row=hits[i], final=frame.kind==="final";
         const current=active.has(row.passage_id);
         const cls=final?"returned":current?"just-selected":frame.scored?.has(row.passage_id)?"bge-scored":"candidate";
-        const name=passageName(row)+(final?" · Rank "+(i+1):"");
+        const name=passageName(row)+(final?", Rank "+(i+1):"");
         nodes.push(at(row,final?5.3:current?4.6:3.1,"map-hit "+cls,
             {"data-passage":row.passage_id,"data-rank":final?i+1:""},name));
         const rank=final?i+1:(frame.best || []).indexOf(row.passage_id)+1;
@@ -67,8 +67,8 @@ function drawMap(map, query, searched = [], nearest = [], frame = {}) {
 function showClusterScores(selection) {
     if(!selection)return;
     const scores=new Map(selection.neighbors.map(c=>[c.cluster_id,c.cosine_similarity]));
-    get("cluster-scores").textContent=(selection.confirmed?"Identified clusters: ":"Nearest by cosine similarity · ")+
-        selection.selected.map(id=>"Cluster "+id+" ("+number(scores.get(id))+")").join(" · ");
+    get("cluster-scores").textContent=(selection.confirmed?"Identified clusters: ":"Nearest by cosine similarity, ")+
+        selection.selected.map(id=>"Cluster "+id+" ("+number(scores.get(id))+")").join(", ");
     get("cluster-scores").hidden=false;
 }
 
@@ -84,12 +84,12 @@ function mapPlayback(current) {
                 let caption;
                 if(e.kind==="centers") {
                     leaders=e.leaders;
-                    caption=e.count+" of "+map.centers.length+" centers compared · nearest so far: "+leaders.join(", ");
+                    caption=e.count+" of "+map.centers.length+" centers compared, nearest so far: "+leaders.join(", ");
                 } else {
                     leaders=selection?.selected || leaders;
                     if(e.kind==="bge") {
                         e.ids.forEach(id=>scored.add(id));
-                        caption="BGE scored "+e.count+" of "+e.total+" passages · rings show the leading pages";
+                        caption="BGE scored "+e.count+" of "+e.total+" passages, rings show the leading pages";
                     } else {
                         hits=e.ids.map(id=>points.get(id)).filter(Boolean);
                         caption={cosine:"Cosine selected "+hits.length+" passages",

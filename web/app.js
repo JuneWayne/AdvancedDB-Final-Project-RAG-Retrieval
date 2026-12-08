@@ -86,7 +86,7 @@ function renderRanking(passages, metric) {
     }
     const count = passages.filter(p => p.rerank_score != null).length;
     const label = {cosine_similarity:"Cosine similarity", bm25_score:"BM25", fusion_score:"Reciprocal rank fusion", rerank_score:"BGE"}[metric];
-    get("ranking-stage").textContent = label + " · " + (metric === "rerank_score" ?
+    get("ranking-stage").textContent = label + ", " + (metric === "rerank_score" ?
         count + " of " + passages.length + " passages scored" : passages.length + " passages");
 }
 
@@ -109,7 +109,7 @@ function renderDocuments(documents, reranked = false) {
 
 function searchErrorCaption(error) {
     if (error instanceof TypeError) return "The browser could not reach the search server";
-    return error.message.replace(/\.$/, "").replace(/\. +/g, " · ");
+    return error.message.replace(/\.$/, "").replace(/\. +/g, ", ");
 }
 
 async function readJson(url, options) {
@@ -196,7 +196,7 @@ async function answerWhenReady() {
             if (revision !== currentRevision) return;
             if (job.stage === "error") throw new Error(job.error);
             if (job.stage === "waiting") get("step").textContent = "Waiting for qwen2.5-7B";
-            if (job.stage === "answering") get("step").textContent = "qwen2.5-7B reading documents and generating answer...";
+            if (job.stage === "answering") get("step").textContent = "qwen2.5-7B reading documents and generating answer";
             if (job.stage === "done") {
                 const citations = job.citations.map(c => "[" + c.number + "] " + c.pdf + ", page " + c.page +
                     (c.source_occurrence > 1 ? ", OCR copy " + c.source_occurrence : ""));

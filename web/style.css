@@ -18,6 +18,7 @@ button:disabled { background: #636363; cursor: wait; }
 :focus-visible { outline: 3px solid #696969; outline-offset: -3px; }
 .sea { display: block; width: 100%; height: clamp(10rem, 20vw, 14rem); margin-block: .75rem; pointer-events: none; }
 #timeline { margin-top: .7rem; }
+ol > li::marker { content: counter(list-item) ", "; }
 #timeline ol { padding-left: 1.6rem; }
 #timeline li { margin-block: .55rem; }
 #timeline button { display: block; background: transparent; color: inherit; font: inherit; padding: .2rem 0; text-align: left; text-decoration: underline; text-underline-offset: .16em; }
