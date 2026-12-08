@@ -2,15 +2,52 @@ CHECK RETRIEVAL RESULTS AND PATROL DATES
 
 PURPOSE
 We use marked lines from the reports to check whether search returns the evidence for
-a question.
+a question, compare five retrieval configurations on the same questions and measure
+how IVFFlat trades recall for speed.
 
 SOURCE
 src/evaluate.py
 
 FUNCTIONS
+resolve_evidence(connection, question)
 save_question(connection, question)
-evidence_scores(spans, passages)
-evaluate(connection, questions, method, probes)
+check_labels(connection, questions, resolve)
+keyword_statistics_ready(connection)
+fetch_passages(connection, passage_ids)
+rank(connection, configuration, question, vector, probes, reranker, cached_keywords)
+page_label(key)
+evaluate(connection, encoder, questions, configurations, probe_counts, reranker)
+run_metadata(connection, args, label_bytes, cached_keywords)
+
+SOURCE
+src/eval_metrics.py
+
+FUNCTIONS
+page_key(row)
+ranked_pages(passages)
+document_scores(relevant_pages, passages, ks)
+span_scores(spans, passages, k)
+neighbor_recall(approximate, reference, k)
+summarize(rows, metrics)
+
+SOURCE
+src/benchmark_search.py
+
+FUNCTIONS
+lookup(connection, method, question, vector, probes, cached_keywords)
+time_index_build(connection, lists)
+benchmark(connection, questions, vectors, probes, cached_keywords)
+
+SOURCE
+src/report_eval.py
+
+FUNCTIONS
+write_csv(path, rows)
+benchmark_rows(benchmark)
+question_sets(summary)
+plot_tradeoff(benchmark, path)
+plot_configurations(summary, path, probes, metric)
+plot_probe_recall(summary, path, metric)
 
 SOURCE
 src/verify_patrol_dates.py
@@ -28,19 +65,38 @@ class SearchTraceTest(unittest.TestCase)
 METHODS
 test_lists_and_document_ranking_match_the_index(self)
 
+SOURCE
+src/test_eval_metrics.py
+
+Checks the document and passage scores, index recall, the summary and the report files
+with hand-made rankings. It needs no database.
+
 BEHAVIOR
-For each question set, we calculate evidence Recall@5 and MRR@5. We also compare
-IVFFlat’s ten nearest passages with exact search when ten reference passages exist.
+Each configuration returns 32 passages for a question:
+  exact          cosine distance to every passage vector (the brute-force baseline)
+  ivfflat        cosine distance within the probed IVFFlat lists
+  bm25           stored archive word statistics, as in the demo
+  hybrid         reciprocal rank fusion of 32 IVFFlat and 32 BM25 passages
+  hybrid_rerank  BGE reorders the hybrid shortlist, as in the archive demo
+The demo adds IVFFlat lists when the first two hold fewer than five pages. The
+evaluation keeps the probe count fixed so each setting can be compared.
+
+Document scores treat every OCR copy of a printed page as one document. Recall@1, @5
+and @10 count the labeled pages among the first distinct pages, and MRR@10 uses the
+first labeled page. Passage scores keep the stricter rule: a passage must contain the
+whole quote, within the first five passages. Index recall@10 compares IVFFlat's first
+ten passages with exact search on the same question vector.
+
+The evaluation checks every label before it loads a search result and lists all the
+labels that fail. It prints one JSON document with the run settings, an average per
+question set, configuration and probe count, and each question's result with its
+labeled pages and first five pages.
+
+The benchmark times the eight questions in data/timing-questions.txt after one warm-up
+round, at each probe count. With --time-build it builds a second IVFFlat index with the
+archive's settings, times it and rolls it back. The report script turns both JSON files
+into CSV tables and PNG charts.
+
 The patrol date check compares two patrol dates against S-11 page 24 and S-13 page 5. The
 trace test checks the passage IDs, scores, page order and character positions against
 PostgreSQL.
-
-SOURCE
-src/benchmark_search.py
-
-FUNCTIONS
-lookup(connection, method, question, vector, probes)
-benchmark(probes)
-
-We run the eight questions in data/timing-questions.txt against the full archive.
-Each method returns ten passage IDs.

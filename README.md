@@ -139,7 +139,7 @@ Page 24 of `SS-116_S-11.pdf` gives the patrol dates as July 18 through August 6,
 .venv/bin/python src/verify_patrol_dates.py
 .venv/bin/python src/report_search.py build
 .venv/bin/python src/report_search.py ask "When did S-11 reach Balboa?" --hull SS-116 --method hybrid --search-only
-.venv/bin/python src/evaluate.py data/patrol-date-question.jsonl --method ivfflat --probes 2
+.venv/bin/python src/evaluate.py data/patrol-date-question.jsonl --configurations exact ivfflat --probes 2
 ```
 
 The patrol date check builds its own collection and asks two questions in separate processes. It checks the dates of S-11’s fifth patrol against page 24 and S-13’s first patrol against page 5. The evaluation file contains one example question. For the course evaluation, we use our own human-written questions in the same JSONL format.

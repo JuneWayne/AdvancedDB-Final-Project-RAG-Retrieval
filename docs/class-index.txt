@@ -10,9 +10,11 @@ benchmark_search | src/benchmark_search.py | evaluation.txt | Full archive looku
 ClusterMap | src/search_trace.py | search-trace.txt | No dedicated test in the repository
 database | src/database.py | database.txt | verify_patrol_dates.py
 download_qwen | scripts/download_qwen.py | startup.txt | No dedicated test in the repository
-evaluate | src/evaluate.py | evaluation.txt | No dedicated test in the repository
+eval_metrics | src/eval_metrics.py | evaluation.txt | test_eval_metrics.py
+evaluate | src/evaluate.py | evaluation.txt | test_course_tables.py (save_question)
 PassageEncoder | src/passages.py | passages.txt | verify_patrol_dates.py (through build and ask)
 passages | src/passages.py | passages.txt | verify_patrol_dates.py (through build and ask)
+report_eval | src/report_eval.py | evaluation.txt | test_eval_metrics.py (tables and charts)
 report_search | src/report_search.py | report-search-cli.txt | verify_patrol_dates.py
 retrieval | src/retrieval.py | retrieval.txt | verify_patrol_dates.py and test_search_trace.py
 search_trace | src/search_trace.py | search-trace.txt | test_search_trace.py (search trace functions)
