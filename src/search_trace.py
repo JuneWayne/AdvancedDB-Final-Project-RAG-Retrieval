@@ -1,4 +1,4 @@
-"""We read the IVFFlat index to show which lists and passages the search used."""
+"""We read the IVFFlat index to show which clusters and passages the search used."""
 
 import struct
 from functools import lru_cache
@@ -16,7 +16,7 @@ COMPARISON_LIMIT = 100
 
 
 def prepare_trace(connection):
-    """At startup we use pageinspect to read the stored IVFFlat centers and list membership."""
+    """At startup we use pageinspect to read the stored IVFFlat centers and cluster membership."""
     # Allow only one snapshot builder per collection at a time.
     connection.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema() || '/ivf-trace'))")
     # Keep embedding rows stable while reading their physical locations.
@@ -27,7 +27,7 @@ def prepare_trace(connection):
                'passage_cosine_index'::regclass::text AS index_name,
                pg_relation_size('passage_cosine_index') / current_setting('block_size')::int AS blocks
         """).fetchone()
-    # Store the physical centers and the list assigned to each passage.
+    # Store the physical centers and the cluster assigned to each passage.
     connection.execute("""
         CREATE TABLE IF NOT EXISTS ivf_trace_centers (
             cluster_id integer PRIMARY KEY, center vector(768) NOT NULL, index_file oid NOT NULL
@@ -42,7 +42,7 @@ def prepare_trace(connection):
     ).fetchone():
         return
 
-    # The server has no SQL view of IVFFlat list centers. Read the physical index once.
+    # The server has no SQL view of IVFFlat cluster centers. Read the physical index once.
     # After REINDEX, the new file ID triggers a fresh snapshot in the same transaction.
     connection.execute("CREATE EXTENSION IF NOT EXISTS pageinspect WITH SCHEMA public")
     # Discard the old snapshot before inserting the replacement rows.
@@ -65,7 +65,7 @@ def prepare_trace(connection):
         return block_group(start)[block_number - start]
 
     meta = read_block(0)
-    # Read the index signature, layout version, vector width and number of lists.
+    # Read the index signature, layout version, vector width and number of clusters.
     magic, version, dimensions, list_count = struct.unpack_from("<IIHH", meta, 24)
     # Verify the format before interpreting offsets inside the file.
     if (magic, version, dimensions) != (0x14FF1A7, 1, 768):
@@ -101,7 +101,7 @@ def prepare_trace(connection):
     }
     members = []
     centers = []
-    # Block one starts the list directory. Assign one ID per center in directory order.
+    # Block one starts the cluster directory. Assign one ID per center in directory order.
     for cluster_id, item in enumerate(list_items(1), start=1):
         # The start of the directory entry points to the first block of members.
         first_member_block = struct.unpack_from("<I", item)[0]
@@ -119,7 +119,7 @@ def prepare_trace(connection):
                 members.append((passage_id, cluster_id))
     # Require every visible embedding and every expected center to appear in the snapshot.
     if locations or len(centers) != list_count:
-        raise ValueError("The IVFFlat snapshot does not cover every indexed passage and list.")
+        raise ValueError("The IVFFlat snapshot does not cover every indexed passage and cluster.")
 
     with connection.cursor() as cursor:
         cursor.executemany("INSERT INTO ivf_trace_centers VALUES (%s,%s::vector,%s)", centers)
@@ -127,7 +127,7 @@ def prepare_trace(connection):
         with cursor.copy("COPY ivf_trace_members (passage_id, cluster_id) FROM STDIN") as copy:
             for member in members:
                 copy.write_row(member)
-    # Index membership by list so queries can find its passages directly.
+    # Index membership by cluster so queries can find its passages directly.
     connection.execute(
         "CREATE INDEX IF NOT EXISTS trace_list_members ON ivf_trace_members (cluster_id, passage_id)"
     )
@@ -160,57 +160,73 @@ def score_passages(connection, query, limit, *, exact):
     return rows
 
 
-def search_trace(connection, query_vector, probes=2, *, comparison_future=None):
+def cluster_sizes(connection):
+    # Membership is fixed for this index. Count it once when the map loads.
+    return {row["cluster_id"]: row["n"] for row in connection.execute("""
+        SELECT cluster_id, count(*) AS n FROM ivf_trace_members GROUP BY cluster_id
+    """)}
+
+
+def search_trace(connection, query_vector, probes=2, *, comparison_future=None, sizes=None, on_clusters=None):
     """We record the passages the index searched and keep the highest-ranked passage from each page."""
     # Convert the query to the same precision as the stored embeddings.
     query = vector_literal(np.asarray(query_vector, dtype=np.float32))
-    # Count the members of each list and order the centers against the query.
+    # Rank the actual stored centers without visiting every passage.
     clusters = connection.execute(
         """
-        SELECT cluster_id, 1 - (center <=> %s::vector) AS cosine_similarity,
-               count(passage_id)::integer AS passage_count
-        FROM ivf_trace_centers LEFT JOIN ivf_trace_members USING (cluster_id)
-        GROUP BY cluster_id ORDER BY center <#> %s::vector, cluster_id
+        SELECT cluster_id, 1 - (center <=> %s::vector) AS cosine_similarity
+        FROM ivf_trace_centers ORDER BY center <#> %s::vector, cluster_id
         """,
         (query, query),
     ).fetchall()
     if not clusters:
         raise ValueError("Build the IVFFlat trace before searching.")
+    if sizes is None:
+        sizes = cluster_sizes(connection)
+    for cluster in clusters:
+        cluster["passage_count"] = sizes.get(cluster["cluster_id"], 0)
     indexed_count = sum(cluster["passage_count"] for cluster in clusters)
-    # Keep the probe count within the number of lists in this index.
+    # Keep the probe count within the number of clusters in this index.
     probe_count = min(max(1, probes), len(clusters))
     query_norm = float(np.linalg.norm(np.asarray(query_vector, dtype=np.float64)))
 
-    # LIMIT covers the whole collection so the native index returns every row in the probed lists.
+    # LIMIT covers the whole collection so the native index returns every row in the probed clusters.
     connection.execute("SET LOCAL enable_seqscan = off")
-    # Let this loop control when the search expands into another list.
+    # Let this loop control when the search expands into another cluster.
     connection.execute("SET LOCAL ivfflat.iterative_scan = off")
     while True:
+        if on_clusters:
+            # Publish likely clusters before the native passage scan, including any expansion.
+            on_clusters(clusters, [c["cluster_id"] for c in clusters[:probe_count]], False)
         connection.execute("SELECT set_config('ivfflat.probes', %s, true)", (str(probe_count),))
         candidates = score_passages(connection, query, indexed_count, exact=False)
         # Several passages from one printed page count as one candidate page here.
         best_passages = first_pages(candidates, 5)
         if len(best_passages) >= 5 or probe_count == len(clusters):
             break
-        # Search one additional list if the current results cover too few pages.
+        # Search one additional cluster if the current results cover too few pages.
         probe_count += 1
     # Let the planner choose its normal scan for later queries.
     connection.execute("SET LOCAL enable_seqscan = on")
 
-    # A centroid tie can change the last selected list. Use the actual scan membership.
+    # A centroid tie can change the last selected cluster. Use the actual scan membership.
     probed = {row["cluster_id"] for row in candidates}
     for cluster in clusters:
-        # An empty list has no returned passage to identify it.
+        # An empty cluster has no returned passage to identify it.
         if len(probed) < probe_count and cluster["passage_count"] == 0:
             probed.add(cluster["cluster_id"])
-    # Check the recorded list count against the actual probe budget.
+    # Check the recorded cluster count against the actual probe budget.
     if len(probed) != probe_count:
-        raise ValueError("The database query did not scan the requested number of IVFFlat lists.")
+        raise ValueError("The database query did not scan the requested number of IVFFlat clusters.")
     for index, cluster in enumerate(clusters):
         cluster["nearest"] = index == 0
         cluster["probed"] = cluster["cluster_id"] in probed
 
-    # Exact comparisons also include vectors outside the probed lists and never select a result.
+    if on_clusters:
+        # Resolve centroid ties using the clusters that actually returned passages.
+        on_clusters(clusters, [c["cluster_id"] for c in clusters if c["probed"]], True)
+
+    # Exact comparisons also include vectors outside the probed clusters and never select a result.
     comparisons = (
         # Reuse the exact scan running on a separate connection when available.
         comparison_future.result()
@@ -255,9 +271,9 @@ def fetch_documents(connection, passage_ids, query):
 
 def hybrid_candidates(connection, question, vector, candidates):
     limit = 32
-    # Use the best 32 cosine hits from the lists the index actually searched.
+    # Use the best 32 cosine hits from the clusters the index actually searched.
     dense_ids = [row["passage_id"] for row in candidates[:limit]]
-    # Retrieve keyword hits independently so they can add passages outside those lists.
+    # Retrieve keyword hits independently so they can add passages outside those clusters.
     matches = keyword_matches(connection, question, None, limit, cached=True)
     # Keep BM25's ranked order and its raw scores for the same passage IDs.
     bm25 = {row["passage_id"]: float(row["bm25_score"]) for row in matches}
@@ -275,6 +291,7 @@ class ClusterMap:
     """We use two fixed axes to draw the stored passage vectors and each new question on the same map."""
 
     def __init__(self, connection):
+        self.sizes = cluster_sizes(connection)
         centers = connection.execute(
             "SELECT cluster_id, center::text AS vector FROM ivf_trace_centers ORDER BY cluster_id"
         ).fetchall()

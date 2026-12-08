@@ -170,18 +170,6 @@ async function readJson(url, options) {
     return response.json();
 }
 
-async function showTrace(trace, map, query, current, frameDelay) {
-    // Both scans have finished in PostgreSQL. Reveal their real results side by side.
-    const lists = trace.clusters.filter(row => row.probed);
-    const frames = Math.min(6, Math.max(lists.length, 3));
-    for (let frame = 1; frame <= frames; frame++) {
-        if (!current()) return;
-        const count = Math.ceil(lists.length * frame / frames);
-        if (map) drawMap(map, query, lists.slice(0, count).map(row => row.cluster_id), trace.clusters);
-        await delay(frameDelay);
-    }
-}
-
 const questionInput = get("question");
 const button = form.querySelector("button");
 const progress = get("progress");
@@ -192,6 +180,16 @@ let burstStart = 0;
 let pendingPreview;
 let previewRunning = false;
 let mapPromise;
+let indexMap;
+let overviewPromise;
+function showIndexOverview() {
+    // Pages can draw this unselected archive sample while an idle Modal worker starts.
+    if (!location.hostname.endsWith(".github.io") || new URLSearchParams(location.search).has("api")) return;
+    overviewPromise ??= readJson("assets/cluster-overview.json").catch(() => null);
+    overviewPromise.then(map => {
+        if (map && !indexMap && progress.open) drawMap(map, null);
+    });
+}
 let answerTimer;
 let wantsAnswer = false;
 let readyPreview;
@@ -206,6 +204,7 @@ function loadMap() {
             get("coverage-pages").textContent = map.coverage.pages.toLocaleString("en-US");
             get("coverage-boats").textContent = map.coverage.boats.toLocaleString("en-US");
         }
+        indexMap = map;
         return map;
     }).catch(error => {
         // Clear the failed request so a later edit can retry.
@@ -293,6 +292,14 @@ function resetSearch(question) {
     updatePendingQuery(question);
     get("ranking-stage").textContent = "";
     get("results").hidden = true;
+    get("cluster-scores").hidden = true;
+    get("cluster-scores").textContent = "";
+    // An edited question must never inherit the previous question's highlighted centers.
+    if (question && indexMap) drawMap(indexMap, null);
+    else {
+        get("map").replaceChildren();
+        if (question) showIndexOverview();
+    }
     if (question) return currentRevision;
     for (const id of ["step", "map", "answer", "documents"])
         get(id).replaceChildren();
@@ -306,17 +313,30 @@ async function runQuery(question, revision) {
     const rendered = new Promise(resolve => { finishRendering = resolve; });
     try {
         const api = window.patrolApiBase();
-        // Submit the question while any outstanding map request completes.
-        const [map, submission] = await Promise.all([
-            loadMap(),
-            readJson(api + "/api/preview", {
-                method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question})
-            })
-        ]);
-        if (current() && get("results").hidden) {
-            drawMap(map, null);
+        if (current()) get("step").textContent = "Waiting for the search server to respond";
+        let queryXY;
+        let selection;
+        let lastMapState;
+        function paintClusters() {
+            if (!current() || !indexMap) return;
+            const selected = selection?.selected || [];
+            const key = JSON.stringify([queryXY, selected, selection?.confirmed]);
+            if (key === lastMapState) return;
+            lastMapState = key;
+            drawMap(indexMap, queryXY, selected, selection?.neighbors);
+            if (!selection) return;
+            const scores = new Map(selection.neighbors.map(row => [row.cluster_id, row.cosine_similarity]));
+            const label = selection.confirmed ? "Searched" : "Nearest";
+            get("cluster-scores").textContent = label + " by cosine similarity · " +
+                selected.map(id => "Cluster " + id + " (" + number(scores.get(id)) + ")").join(" · ");
+            get("cluster-scores").hidden = false;
         }
-        let mapAnimation;
+        // Poll as soon as the worker acknowledges the question, even if the map is still in transit.
+        loadMap().then(paintClusters, () => {});
+        const submission = await readJson(api + "/api/preview", {
+            method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question})
+        });
+        let receivedTrace = false;
         let lastScoredCount = -1;
         for (;;) {
             // Poll by job ID to get the backend's latest search stage and scores.
@@ -335,12 +355,20 @@ async function runQuery(question, revision) {
             }
             if (job.stage === "queued" && revision === currentRevision) get("step").textContent = "Your question is waiting for the search server";
             if (job.stage === "encoding") get("step").textContent = "google/embeddinggemma-2 is turning your question into a vector";
-            if (job.stage === "searching") {
-                get("step").textContent = "Searching the IVFFlat lists and calculating exact cosine scores";
-                if (get("results").hidden) drawMap(map, job.query_xy);
+            if (job.query_xy) queryXY = job.query_xy;
+            if (job.cluster_selection) selection = job.cluster_selection;
+            else if (job.trace) {
+                // Older servers expose the confirmed cluster IDs only in the completed trace.
+                selection = {neighbors:job.trace.clusters, confirmed:true,
+                    selected:job.trace.clusters.filter(row => row.probed).map(row => row.cluster_id)};
             }
-            if (job.trace && !mapAnimation) {
-                mapAnimation = showTrace(job.trace, map, job.query_xy, current, 120);
+            paintClusters();
+            if (job.stage === "searching") {
+                get("step").textContent = !selection ? "Comparing your question with the cluster centers" :
+                    selection.confirmed ? "Comparing passages across the archive" : "Scoring passages in the nearest clusters";
+            }
+            if (job.trace && !receivedTrace) {
+                receivedTrace = true;
                 if (job.stage !== "ready") renderDocuments(job.trace.documents);
                 get("step").textContent = "BAAI/bge-reranker-base is comparing each passage with your question";
             }
@@ -366,7 +394,7 @@ async function runQuery(question, revision) {
                 lastScoredCount = job.trace.scored_count;
             }
             if (job.stage === "ready") {
-                await mapAnimation;
+                // A delayed map may still finish and paint this revision independently.
                 if (!current()) return;
                 renderDocuments(job.trace.documents, true);
                 get("step").textContent = "The passages are in rank order";
@@ -419,7 +447,7 @@ function editQuestion(event) {
     }
     // Wait for the user to finish composing a character before scheduling generation.
     if (!event?.isComposing) answerTimer = setTimeout(requestAnswer, answerPauseMs);
-    get("step").textContent = "Updating passage scores";
+    get("step").textContent = previewRunning ? "Waiting for the previous search" : "Connecting to the search server";
     if (firstEdit) {
         // Put the preview in view while keeping the caret in the field.
         if (form.getBoundingClientRect().top > (window.visualViewport?.height || innerHeight) / 3)
@@ -464,7 +492,6 @@ form.addEventListener("submit", event => {
     progress.hidden = false;
     progress.open = true;
     get("response").hidden = true;
-    get("step").textContent = "Searching the patrol reports";
     editQuestion();
     // An explicit search can request generation before the typing timer fires.
     requestAnswer();

@@ -60,7 +60,7 @@ def initialize():
                 chunking="entries",
             )
             build_collection(connection, schema, settings)
-        # Read the centers and list membership from the index the API will search.
+        # Read the centers and cluster membership from the index the API will search.
         prepare_trace(connection)
         cluster_map = ClusterMap(connection)
         # Count live database rows so coverage follows the selected collection.
@@ -128,12 +128,22 @@ def run_search(job_id, question, preview):
         connection, _ = connect(COLLECTION)
         # Use separate database sessions so the exact scan and IVFFlat can run together.
         with connection, ThreadPoolExecutor(max_workers=1) as scans:
-            # Start the exact scan before searching the nearby IVFFlat lists.
+            # Start the exact scan before searching the nearby IVFFlat clusters.
             comparisons = scans.submit(exact_scan, vector)
             connection.execute("SET TRANSACTION READ ONLY")
             # Collect the actual index candidates and the independent exact comparison.
-            trace = search_trace(connection, vector, comparison_future=comparisons)
-            # The browser draws from the map sample. Avoid sending whole IVFFlat lists on each poll.
+            def publish_clusters(clusters, selected, confirmed):
+                # Send just the map context and selected centers. Later polls retain this snapshot.
+                visible = {c["cluster_id"] for c in clusters[:12]} | set(selected)
+                neighbors = [{"cluster_id": c["cluster_id"], "cosine_similarity": c["cosine_similarity"]}
+                             for c in clusters if c["cluster_id"] in visible]
+                update(job_id, "searching", cluster_selection={
+                    "neighbors": neighbors, "selected": selected, "confirmed": confirmed,
+                })
+
+            trace = search_trace(connection, vector, comparison_future=comparisons,
+                                 sizes=cluster_map.sizes, on_clusters=publish_clusters)
+            # The browser draws from the map sample. Avoid sending whole IVFFlat clusters on each poll.
             # Save the full count before limiting the number of rows sent on each poll.
             trace["candidate_count"] = len(trace["candidates"])
             trace["candidates"] = trace["candidates"][:COMPARISON_LIMIT]
