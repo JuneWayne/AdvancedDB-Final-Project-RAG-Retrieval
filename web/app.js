@@ -27,55 +27,6 @@ function passageName(row) {
     return boat + part + ", section " + (row.position_on_page + 1) + ", page " + row.page_number;
 }
 
-function drawMap(map, query, searched = [], nearest = []) {
-    const svg = get("map");
-    let centersToDraw = map.centers;
-    let membersToDraw = map.members;
-    if (map.centers.length > 16) {
-        const overview = map.centers.filter((row, i) => i % Math.ceil(map.centers.length / 12) === 0);
-        const context = nearest.length ? nearest.slice(0, 12) : overview;
-        const visible = new Set([...searched, ...context.map(row => row.cluster_id)]);
-        centersToDraw = map.centers.filter(row => visible.has(row.cluster_id));
-        membersToDraw = map.members.filter(row => visible.has(row.cluster_id));
-    }
-    const points = [...centersToDraw, ...membersToDraw].map(row => row.xy);
-    if (query) points.push(query);
-    const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
-    const xmin = Math.min(...xs), xmax = Math.max(...xs);
-    const ymin = Math.min(...ys), ymax = Math.max(...ys);
-    const scale = Math.min(348 / (xmax - xmin || 1), 204 / (ymax - ymin || 1));
-    const x = p => 210 + (p[0] - (xmin + xmax) / 2) * scale;
-    const y = p => 130 - (p[1] - (ymin + ymax) / 2) * scale;
-    const centers = new Map(centersToDraw.map(row => [row.cluster_id, row.xy]));
-    const selected = new Set(searched);
-    const nodes = [];
-    const line = (a, b, cls) => svgNode("line", {x1:x(a), y1:y(a), x2:x(b), y2:y(b), class:cls});
-    for (const row of membersToDraw) {
-        if (selected.has(row.cluster_id)) nodes.push(line(centers.get(row.cluster_id), row.xy, "link"));
-    }
-    if (query) {
-        for (const id of searched) nodes.push(line(query, centers.get(id), "probe"));
-    }
-    for (const row of membersToDraw) {
-        const cls = selected.has(row.cluster_id) ? "member scanned" : "member";
-        nodes.push(svgNode("circle", {cx:x(row.xy), cy:y(row.xy), r:4, class:cls}, passageName(row)));
-    }
-    for (const row of centersToDraw) {
-        const cx = x(row.xy), cy = y(row.xy), id = row.cluster_id;
-        nodes.push(svgNode("path", {
-            d:`M${cx} ${cy-6}l6 6 -6 6 -6 -6z`, class:selected.has(id) ? "centroid active" : "centroid"
-        }, "Cluster " + id));
-        const label = svgNode("text", {x:cx+8, y:cy-6});
-        label.textContent = id;
-        nodes.push(label);
-    }
-    if (query) {
-        const cx = x(query), cy = y(query);
-        nodes.push(svgNode("path", {d:`M${cx-6} ${cy}h12 M${cx} ${cy-6}v12`, class:"query"}, "Query"));
-    }
-    svg.replaceChildren(...nodes);
-}
-
 function updatePendingQuery(question) {
     const pending = get("pending-query");
     const terms = get("query-terms");
@@ -281,6 +232,8 @@ function resetSearch(question) {
     cancelPendingAnswer();
     // Give the new text a revision so older responses can be identified.
     currentRevision++;
+    resetMapCamera();
+    get("map-stage").textContent = "";
     clearTimeout(previewTimer);
     // Discard any preview that was queued for the previous text.
     pendingPreview = undefined;
@@ -316,20 +269,17 @@ async function runQuery(question, revision) {
         if (current()) get("step").textContent = "Waiting for the search server to respond";
         let queryXY;
         let selection;
+        const playback = mapPlayback(current);
         let lastMapState;
         function paintClusters() {
             if (!current() || !indexMap) return;
+            if (playback.draw(indexMap, queryXY, selection)) return;
             const selected = selection?.selected || [];
             const key = JSON.stringify([queryXY, selected, selection?.confirmed]);
             if (key === lastMapState) return;
             lastMapState = key;
             drawMap(indexMap, queryXY, selected, selection?.neighbors);
-            if (!selection) return;
-            const scores = new Map(selection.neighbors.map(row => [row.cluster_id, row.cosine_similarity]));
-            const label = selection.confirmed ? "Searched" : "Nearest";
-            get("cluster-scores").textContent = label + " by cosine similarity · " +
-                selected.map(id => "Cluster " + id + " (" + number(scores.get(id)) + ")").join(" · ");
-            get("cluster-scores").hidden = false;
+            showClusterScores(selection);
         }
         // Poll as soon as the worker acknowledges the question, even if the map is still in transit.
         loadMap().then(paintClusters, () => {});
@@ -337,7 +287,7 @@ async function runQuery(question, revision) {
             method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question})
         });
         let receivedTrace = false;
-        let lastScoredCount = -1;
+        let lastScoredCount = -1, latestRanking, rankingIntro, introDone = false;
         for (;;) {
             // Poll by job ID to get the backend's latest search stage and scores.
             const job = await readJson(api + "/api/search/" + encodeURIComponent(submission.id));
@@ -362,6 +312,7 @@ async function runQuery(question, revision) {
                 selection = {neighbors:job.trace.clusters, confirmed:true,
                     selected:job.trace.clusters.filter(row => row.probed).map(row => row.cluster_id)};
             }
+            playback.receive(job);
             paintClusters();
             if (job.stage === "searching") {
                 get("step").textContent = !selection ? "Comparing your question with the cluster centers" :
@@ -373,25 +324,25 @@ async function runQuery(question, revision) {
                 get("step").textContent = "BAAI/bge-reranker-base is comparing each passage with your question";
             }
             const ranking = job.trace?.ranking;
-            if (ranking && lastScoredCount < 0) {
-                renderRanking(ranking, "cosine_similarity");
-                await delay(450);
-                if (!current()) continue;
-                if (ranking.some(p => p.fusion_score != null)) {
-                    if (ranking.some(p => p.bm25_score != null)) {
-                        renderRanking(ranking, "bm25_score");
-                        await delay(450);
-                        if (!current()) continue;
-                    }
-                    renderRanking(ranking, "fusion_score");
-                    await delay(450);
-                    if (!current()) continue;
+            if (ranking) {
+                latestRanking = ranking;
+                if (!rankingIntro) {
+                    rankingIntro = (async () => {
+                        for (const [metric, needed] of [["cosine_similarity", true],
+                            ["bm25_score", ranking.some(p => p.bm25_score != null)],
+                            ["fusion_score", ranking.some(p => p.fusion_score != null)]]) {
+                            if (!current() || !needed) continue;
+                            renderRanking(ranking, metric);
+                            await delay(300);
+                        }
+                        introDone = true;
+                        if (current()) renderRanking(latestRanking, "rerank_score");
+                    })();
                 }
-                lastScoredCount = 0;
-            }
-            if (ranking && job.trace.scored_count > lastScoredCount) {
-                renderRanking(ranking, "rerank_score");
-                lastScoredCount = job.trace.scored_count;
+                if (introDone && job.trace.scored_count > lastScoredCount) {
+                    renderRanking(ranking, "rerank_score");
+                    lastScoredCount = job.trace.scored_count;
+                }
             }
             if (job.stage === "ready") {
                 // A delayed map may still finish and paint this revision independently.

@@ -88,3 +88,21 @@ h2 { margin: .45rem 0; font-size: 1.3rem; }
   #map .probe, #query-terms span, .score-scan::after { animation: none; }
   #map .member { transition: none; }
 }
+#map-tools { display: flex; gap: .35rem; margin: .3rem 0; }
+#map-tools button { padding: .25rem .65rem; background: white; color: #222; border: 1px solid #888; border-radius: .2rem; }
+#map-tools button:disabled { opacity: .45; cursor: default; }
+#map { touch-action: none; cursor: grab; }
+#map:active { cursor: grabbing; }
+#map .center-idle { fill: #bcbcbc; }
+#map .center-comparing { fill: #474747; }
+#map .map-hit { stroke: #171717; stroke-width: 1; fill: white; }
+#map .bge-scored { fill: #888; }
+#map .just-selected, #map .returned { fill: #141414; stroke: white; stroke-width: 1.5; }
+#map .just-selected { animation: map-pulse .45s ease-out; }
+@keyframes map-pulse { from { stroke: #111; stroke-width: 5; } }
+@media (prefers-reduced-motion: reduce) { #map .just-selected { animation: none; } }
+#map .rank-ring { fill: none; stroke: #191919; stroke-width: 1.4; pointer-events: none; }
+
+#map circle, #map path { transform-box: fill-box; transform-origin: center; transform: scale(var(--marker-scale, 1)); }
+#map line { vector-effect: non-scaling-stroke; }
+#map text { font-size: calc(12px * var(--marker-scale, 1)); stroke-width: calc(3px * var(--marker-scale, 1)); }

@@ -6,6 +6,7 @@
   <title>WW2 submarine patrol OCRed reports</title>
   <link rel="stylesheet" href="style.css">
   <script src="config.js" defer></script>
+  <script src="cluster-map.js" defer></script>
   <script src="app.js" defer></script>
   <script src="sea.js" defer></script>
 </head>
@@ -55,7 +56,13 @@
       <div id="analysis">
         <section>
           <h2>Cosine search clusters</h2>
-          <svg id="map" viewBox="0 0 420 260" role="img" aria-label="Sample of passages and cluster centers projected into two dimensions"></svg>
+          <div id="map-tools" aria-label="Cluster map controls">
+            <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+            <button type="button" id="zoom-reset">Reset view</button>
+          </div>
+          <svg id="map" tabindex="0" viewBox="0 0 420 260" role="img" aria-label="Sample of passages and cluster centers projected into two dimensions"></svg>
+          <p id="map-stage"></p>
           <p id="cluster-scores" hidden></p>
           <div class="legend"><span>● Passage</span><span>◇ Center</span><span>✚ Query</span></div>
         </section>

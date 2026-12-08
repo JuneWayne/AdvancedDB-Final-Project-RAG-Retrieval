@@ -2,6 +2,7 @@
 
 import struct
 from functools import lru_cache
+from operator import itemgetter
 
 import numpy as np
 
@@ -167,18 +168,26 @@ def cluster_sizes(connection):
     """)}
 
 
-def search_trace(connection, query_vector, probes=2, *, comparison_future=None, sizes=None, on_clusters=None):
+def search_trace(connection, query_vector, probes=2, *, comparison_future=None, sizes=None, on_clusters=None,
+                 on_center_batch=None, on_candidates=None):
     """We record the passages the index searched and keep the highest-ranked passage from each page."""
     # Convert the query to the same precision as the stored embeddings.
     query = vector_literal(np.asarray(query_vector, dtype=np.float32))
     # Rank the actual stored centers without visiting every passage.
-    clusters = connection.execute(
-        """
-        SELECT cluster_id, 1 - (center <=> %s::vector) AS cosine_similarity
-        FROM ivf_trace_centers ORDER BY center <#> %s::vector, cluster_id
-        """,
-        (query, query),
-    ).fetchall()
+    # Report the running leaders as we read the center scores in index directory order.
+    cursor = connection.execute("""
+        SELECT cluster_id, center <#> %s::vector AS distance,
+               1 - (center <=> %s::vector) AS cosine_similarity
+        FROM ivf_trace_centers ORDER BY cluster_id
+    """, (query, query))
+    clusters = []
+    order = itemgetter("distance", "cluster_id")
+    while batch := cursor.fetchmany(64):
+        clusters.extend(batch)
+        if on_center_batch:
+            leaders = sorted(clusters, key=order)[:max(1, probes)]
+            on_center_batch(batch, leaders, len(clusters))
+    clusters.sort(key=order)
     if not clusters:
         raise ValueError("Build the IVFFlat trace before searching.")
     if sizes is None:
@@ -225,6 +234,10 @@ def search_trace(connection, query_vector, probes=2, *, comparison_future=None, 
     if on_clusters:
         # Resolve centroid ties using the clusters that actually returned passages.
         on_clusters(clusters, [c["cluster_id"] for c in clusters if c["probed"]], True)
+
+    if on_candidates:
+        # These are the real cosine hits forwarded to reciprocal rank fusion.
+        on_candidates(candidates[:32])
 
     # Exact comparisons also include vectors outside the probed clusters and never select a result.
     comparisons = (
@@ -324,6 +337,20 @@ class ClusterMap:
         for row, point in zip(rows, centered @ self.axes, strict=True):
             row["xy"] = point.tolist()
         self.data = {"centers": centers, "members": members}
+
+    def passage_points(self, connection, rows):
+        # Apply the same projection as the background map to the actual retrieved passage IDs.
+        ids = [row["passage_id"] for row in rows]
+        vectors = connection.execute("""
+            SELECT passage_id, embedding::text AS vector FROM passage_embeddings
+            WHERE passage_id = ANY(%s::uuid[])
+        """, (ids,)).fetchall()
+        xy = {v["passage_id"]: self.project(np.fromstring(v["vector"][1:-1], sep=","))
+              for v in vectors}
+        return [dict(passage_id=row["passage_id"], cluster_id=row["cluster_id"],
+                     boat_name=row["boat_name"], report_part=row["report_part"],
+                     page_number=row["page_number"], position_on_page=row["position_on_page"],
+                     xy=xy[row["passage_id"]]) for row in rows]
 
     def project(self, vector):
         return ((vector - self.mean) @ self.axes).tolist()

@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 COLLECTION = os.getenv("PATROL_COLLECTION", "archive")
 PAGES_ORIGIN = os.getenv("PAGES_ORIGIN", "https://junewayne.github.io")
 WEB = ROOT / "web"
-ASSETS = {"index.html", "app.js", "config.js", "sea.js", "style.css", "assets/submarine.jpg"}
+ASSETS = {"index.html", "app.js", "cluster-map.js", "config.js", "sea.js", "style.css", "assets/submarine.jpg"}
 jobs = {}
 jobs_lock = threading.Lock()
 # Serialize retrieval jobs that share the encoder and reranker.
@@ -125,6 +125,14 @@ def run_search(job_id, question, preview):
         # Encode the question once for both cosine searches.
         vector = encoder.encode_question(question)
         update(job_id, "searching", query_xy=cluster_map.project(vector))
+        events = []
+        points = {}
+
+        def map_event(kind, **fields):
+            # Keep short-lived batches available to browsers that miss a poll.
+            events.append(dict(kind=kind, **fields))
+            return {"map_events": list(events), "map_points": list(points.values())}
+
         connection, _ = connect(COLLECTION)
         # Use separate database sessions so the exact scan and IVFFlat can run together.
         with connection, ThreadPoolExecutor(max_workers=1) as scans:
@@ -141,8 +149,22 @@ def run_search(job_id, question, preview):
                     "neighbors": neighbors, "selected": selected, "confirmed": confirmed,
                 })
 
+            def center_batch(batch, leaders, count):
+                update(job_id, "searching", **map_event("centers", count=count,
+                       batch=[c["cluster_id"] for c in batch],
+                       leaders=[c["cluster_id"] for c in leaders]))
+
+            def passage_batch(rows, kind):
+                missing = [r for r in rows if r["passage_id"] not in points]
+                if missing:
+                    for point in cluster_map.passage_points(connection, missing):
+                        points[point["passage_id"]] = point
+                update(job_id, "searching" if kind == "cosine" else "reranking",
+                       **map_event(kind, ids=[r["passage_id"] for r in rows]))
+
             trace = search_trace(connection, vector, comparison_future=comparisons,
-                                 sizes=cluster_map.sizes, on_clusters=publish_clusters)
+                                 sizes=cluster_map.sizes, on_clusters=publish_clusters,
+                                 on_center_batch=center_batch, on_candidates=lambda rows: passage_batch(rows, "cosine"))
             # The browser draws from the map sample. Avoid sending whole IVFFlat clusters on each poll.
             # Save the full count before limiting the number of rows sent on each poll.
             trace["candidate_count"] = len(trace["candidates"])
@@ -152,6 +174,7 @@ def run_search(job_id, question, preview):
             # Use the archive's cached keyword index to build the hybrid shortlist.
             if COLLECTION == "archive":
                 documents = hybrid_candidates(connection, question, vector, trace["candidates"])
+            passage_batch(documents, "fusion" if COLLECTION == "archive" else "shortlist")
         # Publish a new snapshot after each inference batch. Polling clients can skip snapshots.
         ranking = []
         for doc in documents:
@@ -179,7 +202,12 @@ def run_search(job_id, question, preview):
             trace = {**trace, "ranking": [
                 dict(row, rerank_score=scores.get(row["passage_id"])) for row in ranking
             ], "scored_count": len(scores)}
-            update(job_id, "reranking", trace=trace)
+            # Use the final page deduplication rule for the provisional leaders too.
+            scored_docs = (doc for doc in documents if doc["passage_id"] in scores)
+            leaders = first_pages(sorted(scored_docs, key=lambda doc: -scores[doc["passage_id"]]), 5)
+            update(job_id, "reranking", trace=trace, **map_event("bge",
+                   leaders=[doc["passage_id"] for doc in leaders],
+                   ids=[doc["passage_id"] for doc in batch], count=len(scores), total=len(documents)))
         # Join all batch scores before choosing the five strongest pages.
         scored = [dict(doc, rerank_score=scores[doc["passage_id"]]) for doc in documents]
         # Keep only the highest-scoring passage per printed page.
@@ -188,7 +216,8 @@ def run_search(job_id, question, preview):
         for rank, doc in enumerate(sorted(documents, key=lambda row: -row["cosine_similarity"]), 1):
             doc["cosine_rank"] = rank
         # Replace the snapshot atomically while clients may still be reading the original cosine order.
-        update(job_id, "ready" if preview else "waiting", trace={**trace, "documents": documents})
+        update(job_id, "ready" if preview else "waiting", trace={**trace, "documents": documents},
+               **map_event("final", ids=[doc["passage_id"] for doc in documents]))
         # A full search queues generation immediately. A preview waits for an answer request.
         if not preview:
             answer_worker.submit(answer_search, job_id, question, documents)

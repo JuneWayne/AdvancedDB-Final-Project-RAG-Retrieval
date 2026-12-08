@@ -48,7 +48,7 @@ jobs:
           # Give changed assets new URLs even when the Pages cache still holds the old files.
           index = Path("web/index.html")
           html = index.read_text()
-          for name in ("app.js", "style.css", "config.js", "sea.js"):
+          for name in ("app.js", "cluster-map.js", "style.css", "config.js", "sea.js"):
               digest = hashlib.sha256((index.parent / name).read_bytes()).hexdigest()[:16]
               html = html.replace(f'"{name}"', f'"{name}?v={digest}"')
           index.write_text(html)
