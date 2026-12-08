@@ -95,7 +95,7 @@ function mapPlayback(current) {
                         caption={cosine:"Cosine selected "+hits.length+" passages",
                             fusion:"Reciprocal rank fusion selected "+hits.length+" passages",
                             shortlist:hits.length+" passages to rerank",
-                            final:hits.length+" pages selected · numbers show the final rank"}[e.kind];
+                            final:""}[e.kind];
                     }
                     showClusterScores(selection);
                 }
